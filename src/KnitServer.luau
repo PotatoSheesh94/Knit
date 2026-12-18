@@ -41,7 +41,7 @@ type ServiceDef = {
 	Name: string,
 	Client: { [any]: any }?,
 	Middleware: Middleware?,
-	Security: any,
+	Security: any?,
 	[any]: any,
 }
 
@@ -172,7 +172,7 @@ local function GetSecurityOptions(service: Service)
 	return config
 end
 
-local function GetInboundMiddleware(service: Service, remoteName: string, middleware: ServerMiddleware?, isMethod: boolean?)
+local function GetInboundMiddleware(service: Service, remoteName: string, middleware: ServerMiddleware?)
 	local config = GetSecurityOptions(service)
 	local securityMiddleware = KnitSecurity.CreateInboundMiddleware(config, service.Name, remoteName, isMethod)
 	if not securityMiddleware then
