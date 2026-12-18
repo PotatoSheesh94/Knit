@@ -1,4 +1,4 @@
-local Knit = require(game:GetService("ReplicatedStorage").Test.Knit)
+local Knit = require(game:GetService("ReplicatedStorage").Packages.Knit)
 
 local MyController = Knit.CreateController({
 	Name = "MyController",
@@ -18,8 +18,11 @@ function MyController:KnitInit()
 	end)
 end
 
-Knit.Start({ ServicePromises = true })
+local startOptions = { ServicePromises = true }
+
+Knit.Start(startOptions)
 	:andThen(function()
+		assert(startOptions.PerServiceMiddleware == nil, "Knit must not inject defaults into caller options")
 		print("KnitClient started")
 	end)
 	:catch(warn)

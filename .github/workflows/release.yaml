@@ -11,17 +11,24 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
-      - name: Install Aftman
-        uses: ok-nick/setup-aftman@v0.4.2
+        uses: actions/checkout@v7
+      - name: Install Rokit
+        uses: paradoxum-games/setup-rokit@v3
+        with:
+          version: 1.2.0
+          cache: true
       - name: Publish release to Wally
+        if: vars.WALLY_PACKAGE_OWNER != ''
         shell: bash
         env:
           WALLY_AUTH: ${{ secrets.WALLY_AUTH }}
+          WALLY_PACKAGE_OWNER: ${{ vars.WALLY_PACKAGE_OWNER }}
         run: |
           mkdir -p ~/.wally
           echo "$WALLY_AUTH" > ~/.wally/auth.toml
           cd src
+          sed -i "s|sleitnick/knit|${WALLY_PACKAGE_OWNER}/knit|" wally.toml
+          rm -f wally.lock
           rm -rf Packages
           wally publish
           cd ..
@@ -30,17 +37,19 @@ jobs:
           cd src
           rm wally.toml
           mv wally_bundle.toml wally.toml
+          cp wally_bundle.lock wally.lock
           wally install
           cd ..
       - name: Build place file
         run: |
           rojo build publish.project.json -o Knit.rbxl
+      - name: Build and verify model with Lune
+        run: lune run scripts/build-model.luau
       - name: Publish Knit to Roblox
         shell: bash
         env:
-          REMODEL_AUTH: ${{ secrets.RBX_AUTH }}
-        run: |
-          remodel run publish.lua
+          RBX_AUTH: ${{ secrets.RBX_AUTH }}
+        run: rojo upload upload.project.json --asset-id 5530714855 --cookie "$RBX_AUTH"
       - name: Get version
         id: get_version
         # run: echo ::set-output name=VERSION::${GITHUB_REF#refs/tags/}
@@ -48,7 +57,7 @@ jobs:
       - name: Changelog
         run: python3 last_changelog.py CHANGELOG.md > log.md
       - name: Release
-        uses: softprops/action-gh-release@v1
+        uses: softprops/action-gh-release@v3
         with:
           name: Release ${{ steps.get_version.outputs.VERSION }}
           body_path: log.md

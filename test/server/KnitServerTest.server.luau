@@ -1,4 +1,8 @@
-local Knit = require(game:GetService("ReplicatedStorage").Test.Knit)
+local Knit = require(game:GetService("ReplicatedStorage").Packages.Knit)
+
+assert(table.isfrozen(Knit.CreateSignal()), "Signal markers must be immutable")
+assert(table.isfrozen(Knit.CreateUnreliableSignal()), "Unreliable signal markers must be immutable")
+assert(table.isfrozen(Knit.CreateProperty("test")[1]), "Property markers must be immutable")
 
 local MyService = Knit.CreateService({
 	Name = "MyService",
@@ -34,7 +38,7 @@ function MyService.Client:TestMethod(player, msg)
 	return msg:upper()
 end
 
-Knit.Start({
+local startOptions = {
 	Middleware = {
 		Inbound = {
 			function(player, ...)
@@ -49,8 +53,15 @@ Knit.Start({
 			end,
 		},
 	},
-})
+}
+
+Knit.Start(startOptions)
 	:andThen(function()
+		assert(startOptions.Middleware ~= nil, "Knit must preserve caller middleware")
+		assert(
+			startOptions.Middleware ~= nil and startOptions.PerServiceMiddleware == nil,
+			"Knit must not inject defaults into caller options"
+		)
 		print("KnitServer started")
 	end)
 	:catch(warn)
