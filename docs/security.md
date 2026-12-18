@@ -22,13 +22,13 @@ Unless disabled, each remote gets an independent per-player token bucket and bou
 | `MaxStringLength` | 16,384 bytes | Maximum individual string/key length |
 | `MaxPayloadBytes` | 65,536 bytes | Aggregate string and table-key budget per request |
 | `MaxTableEntries` | 200 | Maximum entries in one table |
-| `MaxConcurrentRequests` | 8 | Concurrent executions per player and remote method |
+| `MaxConcurrentRequests` | 8 | Concurrent executions per player and remote method |\n| `MaxQueuedRequests` | 0 (disabled) | Maximum FIFO waiters per player and remote method |\n| `QueueTimeout` | 5 seconds | Maximum time a queued method call waits for an execution slot |
 | `RequestTimeout` | 0 (disabled) | Optional response deadline for a remote method |
 | `SanitizeErrors` | `true` | Prevent remote method stack traces from being returned to clients |
 
 Malformed values, cyclic tables, non-finite numbers, unsupported runtime values, and requests over the limits are rejected before user middleware or service methods run. Per-player rate, cooldown, rejection, and concurrency state is removed when a player leaves. Knit cannot automatically disconnect arbitrary game-owned `RBXScriptConnection` objects; services should disconnect their own player-scoped connections in `Players.PlayerRemoving` or their own teardown path.
 
-RemoteFunction rejections short-circuit with no return values; rejected RemoteSignal requests are dropped. Calls over `MaxConcurrentRequests` are rejected immediately rather than queued, so the framework does not accumulate an unbounded request backlog. Use `OnRejected` for server-side telemetry. Do not send stack traces or internal details back to clients.
+RemoteFunction rejections short-circuit with no return values; rejected RemoteSignal requests are dropped. Remote method calls over `MaxConcurrentRequests` are rejected immediately by default. To enable bounded FIFO waiting, set `MaxQueuedRequests` to a positive integer; each player/remote pair has its own queue. Calls beyond that bound are rejected with `queue_full`, and queued calls that exceed `QueueTimeout` are rejected with `queue_timeout`. Player removal cancels queued waiters. The default queue size of `0` preserves immediate-rejection behavior and prevents an implicit backlog. Request queues apply to client-callable methods (RemoteFunctions), not signals or properties. Use `OnRejected` for server-side telemetry. Do not send stack traces or internal details back to clients.
 
 ## Global configuration
 
@@ -137,7 +137,7 @@ end
 
 A method without an `Authorize` callback is allowed by default for backwards compatibility, so developers must define authorization for sensitive operations. Set `RequireAuthorization = true` globally or on a service/method to fail closed: any client remote without its own `Authorize` callback is rejected. Never accept a client-supplied user ID, price, balance, ownership flag, permission, or reward amount as authoritative. Derive the player from the `player` argument supplied by Knit and load authoritative values on the server.
 
-Per-method options support `RequestsPerSecond`, `Burst`, `Cooldown`, `RequestTimeout`, `MaxConcurrentRequests`, `Schema`, `Validate`, and `Authorize`. Global settings also support `GlobalRequestsPerSecond`, `GlobalBurst`, `MaxRejectedRequests`, `RejectedWindow`, and `OnAbuse(player, serviceName, remoteName, rejectedCount)` telemetry. `MaxRejectedRequests` observes all rejection reasons; configurable escalation counts only selected reasons by default so ordinary validation and schema mistakes do not automatically trigger punishment. Global payload limits and callbacks can also be overridden per service or per method. Remote method errors are logged on the server and return `nil` to the caller by default; set `SanitizeErrors = false` only when you explicitly accept the information-disclosure risk.
+Per-method options support `RequestsPerSecond`, `Burst`, `Cooldown`, `RequestTimeout`, `MaxConcurrentRequests`, `MaxQueuedRequests`, `QueueTimeout`, `Schema`, `Validate`, and `Authorize`. Global settings also support `GlobalRequestsPerSecond`, `GlobalBurst`, `MaxRejectedRequests`, `RejectedWindow`, and `OnAbuse(player, serviceName, remoteName, rejectedCount)` telemetry. `MaxRejectedRequests` observes all rejection reasons; configurable escalation counts only selected reasons by default so ordinary validation and schema mistakes do not automatically trigger punishment. Global payload limits and callbacks can also be overridden per service or per method. Remote method errors are logged on the server and return `nil` to the caller by default; set `SanitizeErrors = false` only when you explicitly accept the information-disclosure risk.
 
 ## Important limitations
 
