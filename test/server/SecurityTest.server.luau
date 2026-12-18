@@ -116,4 +116,50 @@ local requireAuthorization = create({
 assert(requireAuthorization(player, table.pack("request")) == false)
 
 
+
+
+-- Player cleanup resets per-player rate, cooldown, rejection, and concurrency state.
+local cleanupRate = create({
+	RequestsPerSecond = 0.001,
+	Burst = 1,
+}, "SecurityTest", "PlayerCleanup")
+assert(cleanupRate(player, table.pack("first")) == true)
+assert(cleanupRate(player, table.pack("second")) == false)
+local cleanupGuard = Security.CreateRequestGuard({
+	MaxConcurrentRequests = 1,
+}, "SecurityTest", "PlayerCleanup")
+assert(cleanupGuard(player) == true)
+Security._CleanupPlayer(player)
+assert(cleanupRate(player, table.pack("after_cleanup")) == true)
+assert(cleanupGuard(player) == true)
+Security.ReleaseRequest(player, "SecurityTest", "PlayerCleanup")
+
+local cleanupCooldown = create({
+	Cooldown = 60,
+}, "SecurityTest", "PlayerCooldownCleanup")
+assert(cleanupCooldown(player, table.pack("first")) == true)
+assert(cleanupCooldown(player, table.pack("second")) == false)
+
+local abuseCallbacks = 0
+local cleanupRejections = create({
+	MaxRejectedRequests = 1,
+	OnAbuse = function()
+		abuseCallbacks += 1
+	end,
+	Methods = {
+		PlayerCleanupRejected = {
+			Validate = function()
+				return false
+			end,
+		},
+	},
+}, "SecurityTest", "PlayerCleanupRejected")
+assert(cleanupRejections(player, table.pack("bad")) == false)
+Security._CleanupPlayer(player)
+assert(cleanupCooldown(player, table.pack("after_cleanup")) == true)
+assert(cleanupRejections(player, table.pack("bad_again")) == false)
+assert(abuseCallbacks == 2, "Player removal must clear rejection counters")
+
+
+
 print("[KnitSecurity] All security middleware tests passed.")

@@ -45,6 +45,17 @@ local cooldowns = {}
 local rejectedRequests = {}
 local playerRemovingConnection
 
+local function cleanupPlayer(player)
+	buckets[player] = nil
+	activeRequests[player] = nil
+	cooldowns[player] = nil
+	rejectedRequests[player] = nil
+end
+
+-- Exposed for deterministic regression tests; production cleanup is driven by
+-- Players.PlayerRemoving.
+Security._CleanupPlayer = cleanupPlayer
+
 local function merge(base, override)
 	local result = table.clone(base)
 	if type(override) == "table" then
@@ -305,12 +316,7 @@ function Security.CreateInboundMiddleware(config, serviceName, remoteName)
 		)
 	end
 	if not playerRemovingConnection then
-		playerRemovingConnection = Players.PlayerRemoving:Connect(function(player)
-			buckets[player] = nil
-			activeRequests[player] = nil
-			cooldowns[player] = nil
-			rejectedRequests[player] = nil
-		end)
+		playerRemovingConnection = Players.PlayerRemoving:Connect(cleanupPlayer)
 	end
 
 	return function(player, args)

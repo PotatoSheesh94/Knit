@@ -26,7 +26,7 @@ Unless disabled, each remote gets an independent per-player token bucket and bou
 | `RequestTimeout` | 0 (disabled) | Optional response deadline for a remote method |
 | `SanitizeErrors` | `true` | Prevent remote method stack traces from being returned to clients |
 
-Malformed values, cyclic tables, non-finite numbers, unsupported runtime values, and requests over the limits are rejected before user middleware or service methods run. Rate-limit state is removed when a player leaves.
+Malformed values, cyclic tables, non-finite numbers, unsupported runtime values, and requests over the limits are rejected before user middleware or service methods run. Per-player rate, cooldown, rejection, and concurrency state is removed when a player leaves. Knit cannot automatically disconnect arbitrary game-owned `RBXScriptConnection` objects; services should disconnect their own player-scoped connections in `Players.PlayerRemoving` or their own teardown path.
 
 RemoteFunction rejections short-circuit with no return values; rejected RemoteSignal requests are dropped. Calls over `MaxConcurrentRequests` are rejected immediately rather than queued, so the framework does not accumulate an unbounded request backlog. Use `OnRejected` for server-side telemetry. Do not send stack traces or internal details back to clients.
 
