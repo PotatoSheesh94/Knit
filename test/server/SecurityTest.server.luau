@@ -217,6 +217,21 @@ assert(schemaGuard(player, table.pack("purchase", 3, { ItemId = "potion", Quanti
 assert(schemaGuard(player, table.pack("purchase", 3)) == false)
 assert(schemaGuard(player, table.pack("purchase", 3, { ItemId = "potion", Quantity = 2 }, "unexpected")) == false)
 
+local arraySchema = create({
+	Schema = {
+		{
+			Type = "table",
+			Element = { Type = "integer", Min = 1 },
+			MinItems = 1,
+			MaxItems = 3,
+		},
+	},
+}, "SecurityTest", "ArraySchema")
+assert(arraySchema(player, table.pack({ 1, 2, 3 })) == true)
+assert(arraySchema(player, table.pack({ 1, 0 })) == false)
+local sparseArray = { [1] = 1, [3] = 3 }
+assert(arraySchema(player, table.pack(sparseArray)) == false)
+
 local optionalSchema = create({
 	Schema = {
 		"string",
@@ -274,6 +289,32 @@ local schemaMistake = create({
 }, "SecurityEscalation", "SchemaMistake")
 assert(schemaMistake(schemaEscalationPlayer, table.pack("not a number")) == false)
 assert(not schemaEscalationReported, "Ordinary schema mistakes must not trigger abuse escalation")
+
+local throttledPlayer = {}
+local throttleRejectionReason = nil
+local throttlePolicy = {
+	ThrottleThreshold = 1,
+	ThrottleDuration = 30,
+}
+local throttleSource = create({
+	RequestsPerSecond = 0.001,
+	Burst = 1,
+	AbuseEscalation = throttlePolicy,
+	OnRejected = function(_, _, _, reason)
+		throttleRejectionReason = reason
+	end,
+}, "SecurityEscalation", "ThrottleSource")
+assert(throttleSource(throttledPlayer, table.pack("first")) == true)
+assert(throttleSource(throttledPlayer, table.pack("second")) == false)
+local throttledRemote = create({
+	AbuseEscalation = throttlePolicy,
+	OnRejected = function(_, _, _, reason)
+		throttleRejectionReason = reason
+	end,
+}, "SecurityEscalation", "ThrottleTarget")
+assert(throttledRemote(throttledPlayer, table.pack("request")) == false)
+assert(throttleRejectionReason == "temporarily_throttled", "Throttle threshold should block subsequent remote requests")
+Security._CleanupPlayer(throttledPlayer)
 
 local guardEscalations = {}
 local guardEscalationPlayer = {}
