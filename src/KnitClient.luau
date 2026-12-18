@@ -149,7 +149,10 @@ local function GetControllerOrder(): { Controller }
 		local dependencies = controller.Dependencies or {}
 		assert(type(dependencies) == "table", `Controller "{controllerName}" Dependencies must be an array`)
 		for _, dependencyName in dependencies do
-			assert(type(dependencyName) == "string" and #dependencyName > 0, `Controller "{controllerName}" has an invalid dependency name`)
+			assert(
+				type(dependencyName) == "string" and #dependencyName > 0,
+				`Controller "{controllerName}" has an invalid dependency name`
+			)
 			visit(dependencyName)
 		end
 		states[controllerName] = 2
@@ -232,8 +235,14 @@ function KnitClient.CreateController(controllerDef: ControllerDef): Controller
 		assert(type(controller.Dependencies) == "table", "Controller.Dependencies must be an array")
 		local seenDependencies = {}
 		for _, dependencyName in controller.Dependencies do
-			assert(type(dependencyName) == "string" and #dependencyName > 0, "Controller dependencies must be non-empty controller names")
-			assert(not seenDependencies[dependencyName], `Duplicate dependency "{dependencyName}" in controller "{controller.Name}"`)
+			assert(
+				type(dependencyName) == "string" and #dependencyName > 0,
+				"Controller dependencies must be non-empty controller names"
+			)
+			assert(
+				not seenDependencies[dependencyName],
+				`Duplicate dependency "{dependencyName}" in controller "{controller.Name}"`
+			)
 			seenDependencies[dependencyName] = true
 		end
 	end
@@ -399,8 +408,14 @@ function KnitClient.Start(options: KnitOptions?)
 			selectedOptions[key] = value
 		end
 	end
-	assert(selectedOptions.OnControllerError == nil or type(selectedOptions.OnControllerError) == "function", "KnitOptions.OnControllerError must be a function")
-	assert(selectedOptions.Middleware == nil or type(selectedOptions.Middleware) == "table", "KnitOptions.Middleware must be a table")
+	assert(
+		selectedOptions.OnControllerError == nil or type(selectedOptions.OnControllerError) == "function",
+		"KnitOptions.OnControllerError must be a function"
+	)
+	assert(
+		selectedOptions.Middleware == nil or type(selectedOptions.Middleware) == "table",
+		"KnitOptions.Middleware must be a table"
+	)
 	if type(selectedOptions.PerServiceMiddleware) ~= "table" then
 		selectedOptions.PerServiceMiddleware = {}
 	end

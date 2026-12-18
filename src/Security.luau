@@ -268,13 +268,36 @@ function Security.CreateInboundMiddleware(config, serviceName, remoteName)
 		"Security.RequestsPerSecond must be finite and positive"
 	)
 	assert(type(burst) == "number" and burst >= 1 and burst < math.huge, "Security.Burst must be finite and at least 1")
-	assert(type(cooldown) == "number" and cooldown >= 0 and cooldown < math.huge, "Security.Cooldown must be finite and non-negative")
-	assert(type(requestTimeout) == "number" and requestTimeout >= 0 and requestTimeout < math.huge, "Security.RequestTimeout must be finite and non-negative")
-	assert(type(globalRate) == "number" and globalRate >= 0 and globalRate < math.huge, "Security.GlobalRequestsPerSecond must be finite and non-negative")
-	assert(type(globalBurst) == "number" and globalBurst >= 0 and globalBurst < math.huge, "Security.GlobalBurst must be finite and non-negative")
-	assert((globalRate == 0 and globalBurst == 0) or (globalRate > 0 and globalBurst >= 1), "Security.GlobalRequestsPerSecond and GlobalBurst must both be enabled together")
-	assert(type(options.MaxRejectedRequests) == "number" and options.MaxRejectedRequests >= 0 and options.MaxRejectedRequests % 1 == 0, "Security.MaxRejectedRequests must be a non-negative integer")
-	assert(type(options.RejectedWindow) == "number" and options.RejectedWindow > 0 and options.RejectedWindow < math.huge, "Security.RejectedWindow must be finite and positive")
+	assert(
+		type(cooldown) == "number" and cooldown >= 0 and cooldown < math.huge,
+		"Security.Cooldown must be finite and non-negative"
+	)
+	assert(
+		type(requestTimeout) == "number" and requestTimeout >= 0 and requestTimeout < math.huge,
+		"Security.RequestTimeout must be finite and non-negative"
+	)
+	assert(
+		type(globalRate) == "number" and globalRate >= 0 and globalRate < math.huge,
+		"Security.GlobalRequestsPerSecond must be finite and non-negative"
+	)
+	assert(
+		type(globalBurst) == "number" and globalBurst >= 0 and globalBurst < math.huge,
+		"Security.GlobalBurst must be finite and non-negative"
+	)
+	assert(
+		(globalRate == 0 and globalBurst == 0) or (globalRate > 0 and globalBurst >= 1),
+		"Security.GlobalRequestsPerSecond and GlobalBurst must both be enabled together"
+	)
+	assert(
+		type(options.MaxRejectedRequests) == "number"
+			and options.MaxRejectedRequests >= 0
+			and options.MaxRejectedRequests % 1 == 0,
+		"Security.MaxRejectedRequests must be a non-negative integer"
+	)
+	assert(
+		type(options.RejectedWindow) == "number" and options.RejectedWindow > 0 and options.RejectedWindow < math.huge,
+		"Security.RejectedWindow must be finite and positive"
+	)
 	for name, value in limits do
 		assert(
 			type(value) == "number" and value >= 1 and value % 1 == 0,

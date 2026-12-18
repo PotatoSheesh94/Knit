@@ -234,7 +234,10 @@ local function GetServiceOrder(): { Service }
 		local dependencies = service.Dependencies or {}
 		assert(type(dependencies) == "table", `Service "{serviceName}" Dependencies must be an array`)
 		for _, dependencyName in dependencies do
-			assert(type(dependencyName) == "string" and #dependencyName > 0, `Service "{serviceName}" has an invalid dependency name`)
+			assert(
+				type(dependencyName) == "string" and #dependencyName > 0,
+				`Service "{serviceName}" has an invalid dependency name`
+			)
 			assert(dependencyName ~= serviceName, `Service "{serviceName}" cannot depend on itself`)
 			visit(dependencyName)
 		end
@@ -302,8 +305,14 @@ function KnitServer.CreateService(serviceDef: ServiceDef): Service
 		assert(type(service.Dependencies) == "table", "Service.Dependencies must be an array")
 		local seenDependencies = {}
 		for _, dependencyName in service.Dependencies do
-			assert(type(dependencyName) == "string" and #dependencyName > 0, "Service dependencies must be non-empty service names")
-			assert(not seenDependencies[dependencyName], `Duplicate dependency "{dependencyName}" in service "{service.Name}"`)
+			assert(
+				type(dependencyName) == "string" and #dependencyName > 0,
+				"Service dependencies must be non-empty service names"
+			)
+			assert(
+				not seenDependencies[dependencyName],
+				`Duplicate dependency "{dependencyName}" in service "{service.Name}"`
+			)
 			seenDependencies[dependencyName] = true
 		end
 	end
@@ -313,7 +322,10 @@ function KnitServer.CreateService(serviceDef: ServiceDef): Service
 	else
 		assert(type(service.Client) == "table", "Service.Client must be a table")
 	end
-	assert(service.Client.Server == nil or service.Client.Server == service, "Service.Client.Server is reserved for Knit")
+	assert(
+		service.Client.Server == nil or service.Client.Server == service,
+		"Service.Client.Server is reserved for Knit"
+	)
 	service.Client.Server = service
 
 	-- Client is an explicit remote surface. Reject accidental data exposure and
@@ -532,8 +544,14 @@ function KnitServer.Start(options: KnitOptions?)
 		selectedOptions.Security == false or type(selectedOptions.Security) == "table",
 		"KnitOptions.Security must be a table or false"
 	)
-	assert(selectedOptions.Middleware == nil or type(selectedOptions.Middleware) == "table", "KnitOptions.Middleware must be a table")
-	assert(selectedOptions.OnServiceError == nil or type(selectedOptions.OnServiceError) == "function", "KnitOptions.OnServiceError must be a function")
+	assert(
+		selectedOptions.Middleware == nil or type(selectedOptions.Middleware) == "table",
+		"KnitOptions.Middleware must be a table"
+	)
+	assert(
+		selectedOptions.OnServiceError == nil or type(selectedOptions.OnServiceError) == "function",
+		"KnitOptions.OnServiceError must be a function"
+	)
 
 	local serviceOrder = GetServiceOrder()
 	started = true
@@ -571,7 +589,9 @@ function KnitServer.Start(options: KnitOptions?)
 						end
 
 						local results
-						local requestTimeout = if type(remoteSecurityOptions) == "table" then remoteSecurityOptions.RequestTimeout or 0 else 0
+						local requestTimeout = if type(remoteSecurityOptions) == "table"
+							then remoteSecurityOptions.RequestTimeout or 0
+							else 0
 						if requestTimeout > 0 then
 							local completionEvent = Instance.new("BindableEvent")
 							local eventReference = completionEvent
@@ -607,7 +627,8 @@ function KnitServer.Start(options: KnitOptions?)
 									local callback = remoteSecurityOptions.OnTimeout
 									if type(callback) == "function" then
 										task.spawn(function()
-											local ok, callbackError = pcall(callback, player, service.Name, k, requestTimeout)
+											local ok, callbackError =
+												pcall(callback, player, service.Name, k, requestTimeout)
 											if not ok then
 												warn("[KnitSecurity] OnTimeout callback failed:", callbackError)
 											end
@@ -620,7 +641,12 @@ function KnitServer.Start(options: KnitOptions?)
 								completionEvent.Event:Wait()
 							end
 							if timedOut then
-								warn("[KnitSecurity] Remote method exceeded its response timeout: " .. service.Name .. "." .. k)
+								warn(
+									"[KnitSecurity] Remote method exceeded its response timeout: "
+										.. service.Name
+										.. "."
+										.. k
+								)
 								return nil
 							end
 							completionEvent:Destroy()
@@ -630,7 +656,10 @@ function KnitServer.Start(options: KnitOptions?)
 						end
 
 						if not results[1] then
-							if type(remoteSecurityOptions) == "table" and remoteSecurityOptions.SanitizeErrors == false then
+							if
+								type(remoteSecurityOptions) == "table"
+								and remoteSecurityOptions.SanitizeErrors == false
+							then
 								error(results[2], 0)
 							end
 							warn(
