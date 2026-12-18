@@ -17,6 +17,7 @@ Unless disabled, each remote gets an independent per-player token bucket and bou
 | `MaxPayloadDepth` | 12 | Maximum nested table depth |
 | `MaxPayloadNodes` | 1,000 | Maximum values visited |
 | `MaxStringLength` | 16,384 bytes | Maximum individual string/key length |
+| `MaxPayloadBytes` | 65,536 bytes | Aggregate string and table-key budget per request |
 | `MaxTableEntries` | 200 | Maximum entries in one table |
 | `MaxConcurrentRequests` | 8 | Concurrent executions per player and remote method |
 | `SanitizeErrors` | `true` | Prevent remote method stack traces from being returned to clients |
@@ -37,6 +38,7 @@ Knit.Start({
         MaxPayloadDepth = 8,
         MaxPayloadNodes = 500,
         MaxStringLength = 8192,
+        MaxPayloadBytes = 32768,
         MaxTableEntries = 100,
 
         OnRejected = function(player, serviceName, remoteName, reason)
@@ -91,7 +93,7 @@ Per-method options support `RequestsPerSecond`, `Burst`, `MaxConcurrentRequests`
 ## Important limitations
 
 - The rate limit is per player and remote endpoint, not a global server-wide budget.
-- Payload checks bound table depth, node count, string sizes, and entry counts; they are not a byte-exact measurement of Roblox's network serialization.
+- Payload checks bound table depth, node count, individual and aggregate string sizes, and entry counts; they are not a byte-exact measurement of Roblox's network serialization.
 - Middleware callbacks are synchronous. Do not perform DataStore calls or expensive work inside `Validate` or `Authorize`.
 - Knit cannot make an unsafe service implementation secure automatically. Re-check ownership, distance, cooldowns, currency, inventory, and game-specific rules inside server-side business logic immediately before changing state.
 - These controls reduce abuse; they do not replace Roblox platform security, server-side game validation, monitoring, or load testing.
