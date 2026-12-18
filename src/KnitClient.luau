@@ -440,7 +440,11 @@ function KnitClient.Start(options: KnitOptions?)
 				for _, dependencyName in controller.Dependencies or {} do
 					if controllerInitSucceeded[dependencyName] == false then
 						controllerInitSucceeded[controller.Name] = false
-						ReportControllerError("KnitInitSkipped", controller, "A controller dependency failed to initialize")
+						ReportControllerError(
+							"KnitInitSkipped",
+							controller,
+							"A controller dependency failed to initialize"
+						)
 						return
 					end
 				end
@@ -467,7 +471,11 @@ function KnitClient.Start(options: KnitOptions?)
 		-- cannot block unrelated controllers.
 		for _, controller in controllerOrder do
 			if controllerInitSucceeded[controller.Name] == false then
-				ReportControllerError("KnitStartSkipped", controller, "Controller initialization or a dependency failed")
+				ReportControllerError(
+					"KnitStartSkipped",
+					controller,
+					"Controller initialization or a dependency failed"
+				)
 			elseif type(controller.KnitStart) == "function" then
 				task.spawn(function()
 					debug.setmemorycategory(controller.Name)
