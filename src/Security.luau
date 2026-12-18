@@ -88,6 +88,9 @@ local function validateValue(value, limits, state, depth)
 		end
 		state.bytes += #value
 		return state.bytes <= limits.MaxPayloadBytes, "payload_too_large"
+	elseif valueType == "buffer" then
+		state.bytes += buffer.len(value)
+		return state.bytes <= limits.MaxPayloadBytes, "payload_too_large"
 	elseif valueType == "Instance" then
 		return true
 	elseif valueType ~= "table" then
@@ -216,13 +219,13 @@ function Security.CreateInboundMiddleware(config, serviceName, remoteName)
 			return reject(options, player, serviceName, remoteName, "invalid_arguments")
 		end
 
+		if not allowRequest(player, serviceName .. "." .. remoteName, os.clock(), rate, burst) then
+			return reject(options, player, serviceName, remoteName, "rate_limited")
+		end
+
 		local valid, reason = validateArguments(args, limits)
 		if not valid then
 			return reject(options, player, serviceName, remoteName, reason)
-		end
-
-		if not allowRequest(player, serviceName .. "." .. remoteName, os.clock(), rate, burst) then
-			return reject(options, player, serviceName, remoteName, "rate_limited")
 		end
 
 		local validator = options.Validate
