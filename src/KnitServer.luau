@@ -41,6 +41,7 @@ type ServiceDef = {
 	Name: string,
 	Client: { [any]: any }?,
 	Middleware: Middleware?,
+	Security: { [any]: any }?,
 	[any]: any,
 }
 
@@ -80,10 +81,12 @@ type ServiceClient = {
 ]=]
 type KnitOptions = {
 	Middleware: Middleware?,
+	Security: { [any]: any }?,
 }
 
 local defaultOptions: KnitOptions = {
 	Middleware = nil,
+	Security = {},
 }
 
 local selectedOptions = nil
@@ -140,11 +143,42 @@ knitRepServiceFolder.Name = "Services"
 local Promise = require(KnitServer.Util.Promise)
 local Comm = require(KnitServer.Util.Comm)
 local ServerComm = Comm.ServerComm
+local KnitSecurity = require(script.Parent.Security)
 
 local services: { [string]: Service } = {}
 local started = false
 local startedComplete = false
 local onStartedComplete = Instance.new("BindableEvent")
+
+local function GetInboundMiddleware(service: Service, remoteName: string, middleware: ServerMiddleware?)
+	local config = selectedOptions.Security
+	if service.Security ~= nil then
+		local merged = table.clone(config or {})
+		for key, value in service.Security do
+			if key == "Methods" and type(value) == "table" then
+				local methods = table.clone(merged.Methods or {})
+				for methodName, methodConfig in value do
+					methods[methodName] = methodConfig
+				end
+				merged.Methods = methods
+			else
+				merged[key] = value
+			end
+		end
+		config = merged
+	end
+
+	local securityMiddleware = KnitSecurity.CreateInboundMiddleware(config, service.Name, remoteName)
+	if not securityMiddleware then
+		return middleware
+	end
+
+	local combined = { securityMiddleware }
+	for _, middlewareFunction in middleware or {} do
+		table.insert(combined, middlewareFunction)
+	end
+	return combined
+end
 
 local function DoesServiceExist(serviceName: string): boolean
 	local service: Service? = services[serviceName]
@@ -415,13 +449,13 @@ function KnitServer.Start(options: KnitOptions?)
 
 			for k, v in service.Client do
 				if type(v) == "function" then
-					service.KnitComm:WrapMethod(service.Client, k, inbound, outbound)
+					service.KnitComm:WrapMethod(service.Client, k, GetInboundMiddleware(service, k, inbound), outbound)
 				elseif v == SIGNAL_MARKER then
-					service.Client[k] = service.KnitComm:CreateSignal(k, false, inbound, outbound)
+					service.Client[k] = service.KnitComm:CreateSignal(k, false, GetInboundMiddleware(service, k, inbound), outbound)
 				elseif v == UNRELIABLE_SIGNAL_MARKER then
-					service.Client[k] = service.KnitComm:CreateSignal(k, true, inbound, outbound)
+					service.Client[k] = service.KnitComm:CreateSignal(k, true, GetInboundMiddleware(service, k, inbound), outbound)
 				elseif type(v) == "table" and v[1] == PROPERTY_MARKER then
-					service.Client[k] = service.KnitComm:CreateProperty(k, v[2], inbound, outbound)
+					service.Client[k] = service.KnitComm:CreateProperty(k, v[2], GetInboundMiddleware(service, k, inbound), outbound)
 				end
 			end
 		end
