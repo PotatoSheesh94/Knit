@@ -156,6 +156,10 @@ local function allowRequest(player, key, now, rate, burst)
 end
 
 function Security.CreateInboundMiddleware(config, serviceName, remoteName)
+	if config == false then
+		return nil
+	end
+	assert(config == nil or type(config) == "table", "Knit Security options must be a table or false")
 	local options = merge(DEFAULTS, config)
 	if options.Enabled == false then
 		return nil
@@ -177,6 +181,10 @@ function Security.CreateInboundMiddleware(config, serviceName, remoteName)
 
 	assert(type(rate) == "number" and rate > 0, "Security.RequestsPerSecond must be positive")
 	assert(type(burst) == "number" and burst >= 1, "Security.Burst must be at least 1")
+	for name, value in limits do
+		assert(type(value) == "number" and value >= 1 and value % 1 == 0, "Security." .. name .. " must be a positive integer")
+	end
+	assert(type(options.Methods) == "table", "Security.Methods must be a table")
 
 	if not playerRemovingConnection then
 		playerRemovingConnection = Players.PlayerRemoving:Connect(function(player)
