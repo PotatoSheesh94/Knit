@@ -236,7 +236,11 @@ function Security.CreateRequestGuard(config, serviceName, remoteName)
 		return nil
 	end
 	local options = merge(DEFAULTS, config)
-	local methodOptions = options.Methods and options.Methods[remoteName]
+	if options.Enabled == false then
+		return nil
+	end
+	assert(type(options.Methods) == "table", "Security.Methods must be a table")
+	local methodOptions = options.Methods[remoteName]
 	if type(methodOptions) == "table" then
 		options = merge(options, methodOptions)
 	end
