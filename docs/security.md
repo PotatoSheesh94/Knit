@@ -22,7 +22,9 @@ Unless disabled, each remote gets an independent per-player token bucket and bou
 | `MaxStringLength` | 16,384 bytes | Maximum individual string/key length |
 | `MaxPayloadBytes` | 65,536 bytes | Aggregate string and table-key budget per request |
 | `MaxTableEntries` | 200 | Maximum entries in one table |
-| `MaxConcurrentRequests` | 8 | Concurrent executions per player and remote method |\n| `MaxQueuedRequests` | 0 (disabled) | Maximum FIFO waiters per player and remote method |\n| `QueueTimeout` | 5 seconds | Maximum time a queued method call waits for an execution slot |
+| `MaxConcurrentRequests` | 8 | Concurrent executions per player and remote method |
+| `MaxQueuedRequests` | 0 (disabled) | Maximum FIFO waiters per player and remote method |
+| `QueueTimeout` | 5 seconds | Maximum time a queued method call waits for an execution slot |
 | `RequestTimeout` | 0 (disabled) | Optional response deadline for a remote method |
 | `SanitizeErrors` | `true` | Prevent remote method stack traces from being returned to clients |
 
