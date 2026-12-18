@@ -41,7 +41,7 @@ type ServiceDef = {
 	Name: string,
 	Client: { [any]: any }?,
 	Middleware: Middleware?,
-	Security: { [any]: any }?,
+	Security: any,
 	[any]: any,
 }
 
@@ -81,7 +81,7 @@ type ServiceClient = {
 ]=]
 type KnitOptions = {
 	Middleware: Middleware?,
-	Security: { [any]: any }?,
+	Security: any,
 }
 
 local defaultOptions: KnitOptions = {
@@ -152,8 +152,10 @@ local onStartedComplete = Instance.new("BindableEvent")
 
 local function GetInboundMiddleware(service: Service, remoteName: string, middleware: ServerMiddleware?)
 	local config = selectedOptions.Security
-	if service.Security ~= nil then
-		local merged = table.clone(config or {})
+	if service.Security == false then
+		config = false
+	elseif type(service.Security) == "table" then
+		local merged = table.clone(if type(config) == "table" then config else {})
 		for key, value in service.Security do
 			if key == "Methods" and type(value) == "table" then
 				local methods = table.clone(merged.Methods or {})
