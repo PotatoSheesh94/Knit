@@ -3,31 +3,51 @@ name: CI
 on:
   push:
     branches:
-    - main
+      - main
   pull_request:
     branches:
-    - main
+      - main
 
 jobs:
   lint:
     name: Lint
     runs-on: ubuntu-latest
     steps:
-    - name: Checkout code
-      uses: actions/checkout@v4
-    - name: Install Aftman
-      uses: ok-nick/setup-aftman@v0.4.2
-    - name: Lint
-      run: |
-        selene ./src
+      - name: Checkout code
+        uses: actions/checkout@v4
+      - name: Install Aftman
+        uses: ok-nick/setup-aftman@v0.4.2
+      - name: Lint
+        run: selene ./src
 
   style:
     name: Styling
     runs-on: ubuntu-latest
     steps:
-    - uses: actions/checkout@v4
-    - uses: JohnnyMorganz/stylua-action@v3
-      with:
-        token: ${{ secrets.GITHUB_TOKEN }}
-        version: v0.20.0
-        args: --check ./src
+      - uses: actions/checkout@v4
+      - uses: JohnnyMorganz/StyLua-action@v3
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          version: v0.20.0
+          args: --check ./src
+
+  build:
+    name: Build Roblox model
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+      - name: Install Aftman
+        uses: ok-nick/setup-aftman@v0.4.2
+      - name: Install Wally dependencies
+        working-directory: src
+        run: wally install
+      - name: Build Knit model
+        run: rojo build default.project.json -o Knit.rbxm
+      - name: Upload downloadable artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: knit-roblox-model
+          path: Knit.rbxm
+          if-no-files-found: error
+          retention-days: 14
