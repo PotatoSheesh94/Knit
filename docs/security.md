@@ -137,7 +137,7 @@ end
 
 A method without an `Authorize` callback is allowed by default for backwards compatibility, so developers must define authorization for sensitive operations. Set `RequireAuthorization = true` globally or on a service/method to fail closed: any client remote without its own `Authorize` callback is rejected. Never accept a client-supplied user ID, price, balance, ownership flag, permission, or reward amount as authoritative. Derive the player from the `player` argument supplied by Knit and load authoritative values on the server.
 
-Per-method options support `RequestsPerSecond`, `Burst`, `Cooldown`, `RequestTimeout`, `MaxConcurrentRequests`, `Validate`, and `Authorize`. Global settings also support `GlobalRequestsPerSecond`, `GlobalBurst`, `MaxRejectedRequests`, `RejectedWindow`, and an `OnAbuse(player, serviceName, remoteName, rejectedCount)` telemetry callback. The abuse callback is observational: the game decides whether to warn, flag, or disconnect a player. Global payload limits and `OnRejected` can also be overridden per service or per method. Remote method errors are logged on the server and return `nil` to the caller by default; set `SanitizeErrors = false` only when you explicitly accept the information-disclosure risk.
+Per-method options support `RequestsPerSecond`, `Burst`, `Cooldown`, `RequestTimeout`, `MaxConcurrentRequests`, `Schema`, `Validate`, and `Authorize`. Global settings also support `GlobalRequestsPerSecond`, `GlobalBurst`, `MaxRejectedRequests`, `RejectedWindow`, and `OnAbuse(player, serviceName, remoteName, rejectedCount)` telemetry. `MaxRejectedRequests` observes all rejection reasons; configurable escalation counts only selected reasons by default so ordinary validation and schema mistakes do not automatically trigger punishment. Global payload limits and callbacks can also be overridden per service or per method. Remote method errors are logged on the server and return `nil` to the caller by default; set `SanitizeErrors = false` only when you explicitly accept the information-disclosure risk.
 
 ## Important limitations
 
@@ -170,6 +170,30 @@ Security = {
 
 For expensive endpoints, configure a server-wide budget in addition to the per-player budget. Set both `GlobalRequestsPerSecond` and `GlobalBurst` to positive values to enable it. Configure `MaxRejectedRequests` and `RejectedWindow` with `OnAbuse` to observe repeated rejected calls. Do not automatically punish based on a single malformed request; correlate telemetry and apply game-specific policy.
 
+
+## Abuse detection and escalation
+
+Repeated traffic pressure can be tracked across remotes for each player with `AbuseEscalation`. By default, only repeated rate-limit, global-budget, and concurrency-limit rejections contribute to the score. Invalid schemas, failed game validation, and authorization denials are intentionally excluded unless you explicitly add their reason keys to `CountReasons`.
+
+```lua
+Knit.Start({
+    Security = {
+        AbuseEscalation = {
+            Window = 30,
+            WarningThreshold = 5,
+            ThrottleThreshold = 10,
+            ThrottleDuration = 5,
+            KickThreshold = 20,
+            KickEnabled = false, -- Kicking is always opt-in.
+        },
+        OnEscalation = function(player, serviceName, remoteName, action, score, reason)
+            warn("Remote abuse escalation", player.UserId, serviceName, remoteName, action, score, reason)
+        end,
+    },
+}):catch(warn)
+```
+
+Actions are reported once per player and scoring window as each threshold is crossed. A throttle temporarily rejects requests while its timer is active. `KickThreshold` reports the kick-level event, but the player is only disconnected when `KickEnabled = true`; kicking is disabled by default. The optional `CountReasons` table replaces the defaults, for example `{ rate_limited = true, unauthorized = true }`. Keep thresholds conservative, monitor false positives, and avoid punitive policies for ordinary client mistakes.
 
 ## Request timeouts
 
