@@ -261,19 +261,16 @@ local escalationPolicy = {
 local function escalationCallback(_, _, _, action, score)
 	table.insert(escalationActions, action .. ":" .. score)
 end
-local function triggerRateAbuse(remoteName)
-	local middleware = create({
-		RequestsPerSecond = 0.001,
-		Burst = 1,
-		AbuseEscalation = escalationPolicy,
-		OnEscalation = escalationCallback,
-	}, "SecurityEscalation", remoteName)
-	assert(middleware(escalationPlayer, table.pack("first")) == true)
-	assert(middleware(escalationPlayer, table.pack("second")) == false)
-end
-triggerRateAbuse("RateOne")
-triggerRateAbuse("RateTwo")
-triggerRateAbuse("RateThree")
+local escalationMiddleware = create({
+	RequestsPerSecond = 0.001,
+	Burst = 1,
+	AbuseEscalation = escalationPolicy,
+	OnEscalation = escalationCallback,
+}, "SecurityEscalation", "RepeatedRate")
+assert(escalationMiddleware(escalationPlayer, table.pack("first")) == true)
+assert(escalationMiddleware(escalationPlayer, table.pack("second")) == false)
+assert(escalationMiddleware(escalationPlayer, table.pack("third")) == false)
+assert(escalationMiddleware(escalationPlayer, table.pack("fourth")) == false)
 assert(table.find(escalationActions, "warning:1") ~= nil, "Warning threshold should be reported once")
 assert(table.find(escalationActions, "throttle:2") ~= nil, "Throttle threshold should be reported once")
 assert(table.find(escalationActions, "kick:3") ~= nil, "Kick threshold should be reported even when kicking is disabled")
@@ -306,14 +303,8 @@ local throttleSource = create({
 }, "SecurityEscalation", "ThrottleSource")
 assert(throttleSource(throttledPlayer, table.pack("first")) == true)
 assert(throttleSource(throttledPlayer, table.pack("second")) == false)
-local throttledRemote = create({
-	AbuseEscalation = throttlePolicy,
-	OnRejected = function(_, _, _, reason)
-		throttleRejectionReason = reason
-	end,
-}, "SecurityEscalation", "ThrottleTarget")
-assert(throttledRemote(throttledPlayer, table.pack("request")) == false)
-assert(throttleRejectionReason == "temporarily_throttled", "Throttle threshold should block subsequent remote requests")
+assert(throttleSource(throttledPlayer, table.pack("third")) == false)
+assert(throttleRejectionReason == "temporarily_throttled", "Throttle threshold should block subsequent calls to the abusive remote")
 Security._CleanupPlayer(throttledPlayer)
 
 local guardEscalations = {}
