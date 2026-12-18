@@ -305,6 +305,27 @@ local schemaMistake = create({
 assert(schemaMistake(schemaEscalationPlayer, table.pack("not a number")) == false)
 assert(not schemaEscalationReported, "Ordinary schema mistakes must not trigger abuse escalation")
 
+local invalidRequestWarnings = 0
+local invalidRequestPlayer = {}
+local warningOnlyInvalidRequests = create({
+	Schema = { "string" },
+	AbuseEscalation = {
+		CountReasons = {
+			schema_type_mismatch = true,
+		},
+		WarningThreshold = 2,
+	},
+	OnEscalation = function(_, _, _, action)
+		if action == "warning" then
+			invalidRequestWarnings += 1
+		end
+	end,
+}, "SecurityEscalation", "WarningOnlyInvalid")
+assert(warningOnlyInvalidRequests(invalidRequestPlayer, table.pack(123)) == false)
+assert(warningOnlyInvalidRequests(invalidRequestPlayer, table.pack(456)) == false)
+assert(invalidRequestWarnings == 1, "Repeated malformed requests should be observable without punitive thresholds")
+Security._CleanupPlayer(invalidRequestPlayer)
+
 local kickCount = 0
 local kickPlayer = {
 	Kick = function(_, message)
