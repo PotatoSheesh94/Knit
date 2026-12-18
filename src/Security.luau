@@ -198,10 +198,16 @@ local function reject(options, player, serviceName, remoteName, reason)
 	local now = os.clock()
 	local maxRejected = options.MaxRejectedRequests
 	if type(maxRejected) == "number" and maxRejected > 0 then
-		local state = rejectedRequests[player]
+		local playerRejections = rejectedRequests[player]
+		if not playerRejections then
+			playerRejections = {}
+			rejectedRequests[player] = playerRejections
+		end
+		local key = serviceName .. "." .. remoteName
+		local state = playerRejections[key]
 		if not state or now - state.windowStart >= options.RejectedWindow then
 			state = { count = 0, windowStart = now }
-			rejectedRequests[player] = state
+			playerRejections[key] = state
 		end
 		state.count += 1
 		if state.count == maxRejected then
