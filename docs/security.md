@@ -152,7 +152,7 @@ Knit isolates `KnitInit` and `KnitStart` errors per service. A failing hook is r
 
 ## RemoteFunction response validation
 
-Inbound request checks cannot determine whether a service accidentally returns private data. For client-callable methods that return player-specific or otherwise sensitive values, add an explicit response policy. It receives the packed return-value array (including its `n` field) and must return exactly `true`. Responses that fail the structural payload limits or the policy are withheld from the client and reported through `OnResponseRejected`.
+Inbound request checks cannot determine whether a service accidentally returns private data. For client-callable methods that return player-specific or otherwise sensitive values, add an explicit response policy. It receives the packed return-value array (including its `n` field) and must return exactly `true`. Outgoing payloads that fail the structural payload limits or the policy are withheld from the client and reported through `OnResponseRejected`.
 
 ```lua
 Security = {
@@ -172,7 +172,7 @@ Security = {
 }
 ```
 
-Response validation is opt-in and currently applies to RemoteFunction return values. It is not automatic secret detection or redaction: the service author must define what is safe to disclose. RemoteSignals and RemoteProperties should still only publish data intended for their recipients.
+Response validation is opt-in and applies to outgoing RemoteFunction return values, RemoteSignal payloads, and RemoteProperty updates. It is not automatic secret detection or redaction: the service author must define what is safe to disclose.
 
 
 ## Tracked service connections

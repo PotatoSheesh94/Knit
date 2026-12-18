@@ -213,6 +213,20 @@ local function GetInboundMiddleware(service: Service, remoteName: string, middle
 	return combined
 end
 
+local function GetOutboundMiddleware(service: Service, remoteName: string, middleware: ServerMiddleware?)
+	local config = GetRemoteSecurityOptions(service, remoteName)
+	local securityMiddleware = KnitSecurity.CreateOutboundMiddleware(config, service.Name, remoteName)
+	if not securityMiddleware then
+		return middleware
+	end
+
+	local combined = { securityMiddleware }
+	for _, middlewareFunction in middleware or {} do
+		table.insert(combined, middlewareFunction)
+	end
+	return combined
+end
+
 local trackedConnections = {}
 local playerRemovingConnection = nil
 local closeConnectionRegistered = false
@@ -811,18 +825,12 @@ function KnitServer.Start(options: KnitOptions?)
 							)
 							return nil
 						end
-						local response = table.pack(table.unpack(results, 2, results.n))
-						if
-							not KnitSecurity.ValidateResponse(remoteSecurityOptions, player, service.Name, k, response)
-						then
-							return nil
-						end
-						return table.unpack(response, 1, response.n)
+						return table.unpack(results, 2, results.n)
 					end
-					service.KnitComm:WrapMethod(service.Client, k, GetInboundMiddleware(service, k, inbound), outbound)
+					service.KnitComm:WrapMethod(service.Client, k, GetInboundMiddleware(service, k, inbound), GetOutboundMiddleware(service, k, outbound))
 				elseif v == SIGNAL_MARKER then
 					service.Client[k] =
-						service.KnitComm:CreateSignal(k, false, GetInboundMiddleware(service, k, inbound), outbound)
+						service.KnitComm:CreateSignal(k, false, GetInboundMiddleware(service, k, inbound), GetOutboundMiddleware(service, k, outbound))
 				elseif v == UNRELIABLE_SIGNAL_MARKER then
 					service.Client[k] =
 						service.KnitComm:CreateSignal(k, true, GetInboundMiddleware(service, k, inbound), outbound)

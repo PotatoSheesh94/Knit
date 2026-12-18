@@ -208,7 +208,7 @@ end
 -- Validate values returned by a client-callable RemoteFunction. This is
 -- opt-in because applications may intentionally return custom Roblox values.
 function Security.ValidateResponse(config, player, serviceName, remoteName, results)
-	if config == false or type(config) ~= "table" then
+	if config == false or type(config) ~= "table" or config.Enabled == false then
 		return true
 	end
 
@@ -255,6 +255,23 @@ function Security.ValidateResponse(config, player, serviceName, remoteName, resu
 end
 
 local currentRequestContexts = {}
+
+
+function Security.CreateOutboundMiddleware(config, serviceName, remoteName)
+	if config == false or type(config) ~= "table" or config.Enabled == false then
+		return nil
+	end
+	if config.ValidateResponse == nil then
+		return nil
+	end
+
+	return function(player, args)
+		if type(args) ~= "table" then
+			return false
+		end
+		return Security.ValidateResponse(config, player, serviceName, remoteName, args)
+	end
+end
 
 function Security.CreateRequestContext(timeoutSeconds)
 	local deadline = if timeoutSeconds and timeoutSeconds > 0 then os.clock() + timeoutSeconds else nil
