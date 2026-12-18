@@ -209,7 +209,7 @@ Services and controllers expose read-only lifecycle snapshots:
 - Server: `Knit.GetServiceState(name)` and `Knit.GetServiceStates()`.
 - Client: `Knit.GetControllerState(name)` and `Knit.GetControllerStates()`.
 
-Each snapshot contains `State`, `PreviousState`, `Error`, and `ChangedAt`. States are `registered`, `initializing`, `initialized`, `starting`, `started`, `blocked`, or `failed`. A dependency failure marks dependent services/controllers as `blocked`; a hook failure marks its owner as `failed`.
+Each snapshot contains `State`, `PreviousState`, `Error`, and `ChangedAt`. States are `registered`, `initializing`, `initialized`, `starting`, `started`, `blocked`, or `failed`. The initial `registered` state is available from the getter before startup; state-change callbacks begin reporting transitions when `Knit.Start` runs. A dependency failure marks dependent services/controllers as `blocked`; a hook failure marks its owner as `failed`. `Knit.OnStart()` resolves after start hooks have been scheduled, not necessarily after every yielding `KnitStart` hook has finished, so a state may still be `starting` when `OnStart` resolves.
 
 The server's `Knit.Start` options accept `OnServiceStateChanged(serviceName, state, previousState, error)`; the client's `Knit.Start` options accept `OnControllerStateChanged(controllerName, state, previousState, error)`. These callbacks are protected with `pcall`, so callback errors do not interrupt lifecycle execution. State getters return snapshots rather than the internal state records.
 
