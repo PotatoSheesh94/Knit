@@ -309,6 +309,10 @@ assert(throttleSource(throttledPlayer, table.pack("second")) == false)
 assert(throttleSource(throttledPlayer, table.pack("third")) == false)
 assert(throttleRejectionReason == "temporarily_throttled", "Throttle threshold should block subsequent calls to the abusive remote")
 assert(throttleEscalationAction == "throttle", "Throttle threshold should emit an escalation event")
+local unaffectedRemote = create({
+	AbuseEscalation = throttlePolicy,
+}, "SecurityEscalation", "UnaffectedRemote")
+assert(unaffectedRemote(throttledPlayer, table.pack("request")) == true, "Abuse throttling should be isolated to the affected remote")
 Security._CleanupPlayer(throttledPlayer)
 
 local guardEscalations = {}
