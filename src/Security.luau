@@ -36,6 +36,8 @@ local DEFAULTS = {
 	-- }
 	Methods = {},
 	OnRejected = nil,
+	AbuseEscalation = nil,
+	OnEscalation = nil,
 }
 
 local buckets = {}
@@ -43,6 +45,7 @@ local globalBuckets = {}
 local activeRequests = {}
 local cooldowns = {}
 local rejectedRequests = {}
+local abuseStates = {}
 local playerRemovingConnection
 
 local function cleanupPlayer(player)
@@ -50,6 +53,7 @@ local function cleanupPlayer(player)
 	activeRequests[player] = nil
 	cooldowns[player] = nil
 	rejectedRequests[player] = nil
+	abuseStates[player] = nil
 end
 
 -- Exposed for deterministic regression tests; production cleanup is driven by
@@ -64,6 +68,67 @@ local function merge(base, override)
 		end
 	end
 	return result
+end
+
+local DEFAULT_ABUSE_REASONS = {
+	rate_limited = true,
+	global_rate_limited = true,
+	concurrency_limit = true,
+}
+
+local function reportEscalation(options, player, serviceName, remoteName, action, state, reason)
+	local callback = options.OnEscalation
+	if type(callback) == "function" then
+		local ok, err = pcall(callback, player, serviceName, remoteName, action, state.score, reason)
+		if not ok then
+			warn("[KnitSecurity] OnEscalation callback failed:", err)
+		end
+	end
+end
+
+local function recordAbuse(options, player, serviceName, remoteName, reason, now)
+	local policy = options.AbuseEscalation
+	if type(policy) ~= "table" then
+		return
+	end
+	local countReasons = policy.CountReasons or DEFAULT_ABUSE_REASONS
+	if countReasons[reason] ~= true then
+		return
+	end
+
+	local state = abuseStates[player]
+	if not state or now - state.windowStart >= policy.Window then
+		state = {
+			score = 0,
+			windowStart = now,
+			throttleUntil = 0,
+			warned = false,
+			throttled = false,
+			kicked = false,
+		}
+		abuseStates[player] = state
+	end
+	state.score += 1
+
+	if policy.WarningThreshold > 0 and state.score >= policy.WarningThreshold and not state.warned then
+		state.warned = true
+		reportEscalation(options, player, serviceName, remoteName, "warning", state, reason)
+	end
+	if policy.ThrottleThreshold > 0 and state.score >= policy.ThrottleThreshold and not state.throttled then
+		state.throttled = true
+		state.throttleUntil = now + policy.ThrottleDuration
+		reportEscalation(options, player, serviceName, remoteName, "throttle", state, reason)
+	end
+	if policy.KickThreshold > 0 and state.score >= policy.KickThreshold and not state.kicked then
+		state.kicked = true
+		reportEscalation(options, player, serviceName, remoteName, "kick", state, reason)
+		if policy.KickEnabled == true and type(player.Kick) == "function" then
+			local ok, err = pcall(player.Kick, player, policy.KickMessage)
+			if not ok then
+				warn("[KnitSecurity] Failed to kick abusive player:", err)
+			end
+		end
+	end
 end
 
 local function reject(options, player, serviceName, remoteName, reason)
@@ -86,6 +151,8 @@ local function reject(options, player, serviceName, remoteName, reason)
 			end
 		end
 	end
+
+	recordAbuse(options, player, serviceName, remoteName, reason, now)
 
 	local callback = options.OnRejected
 	if type(callback) == "function" then
@@ -384,6 +451,12 @@ function Security.CreateOutboundMiddleware(config, serviceName, remoteName)
 	end
 
 	return function(player, args)
+		local escalation = options.AbuseEscalation
+		local abuseState = abuseStates[player]
+		if escalation and abuseState and os.clock() < abuseState.throttleUntil then
+			return reject(options, player, serviceName, remoteName, "temporarily_throttled")
+		end
+
 		if type(args) ~= "table" then
 			return false
 		end
@@ -482,7 +555,33 @@ function Security.CreateInboundMiddleware(config, serviceName, remoteName)
 		"Security.OnRejected must be a function"
 	)
 	assert(options.OnAbuse == nil or type(options.OnAbuse) == "function", "Security.OnAbuse must be a function")
+	assert(options.OnEscalation == nil or type(options.OnEscalation) == "function", "Security.OnEscalation must be a function")
 	assert(options.OnTimeout == nil or type(options.OnTimeout) == "function", "Security.OnTimeout must be a function")
+	if options.AbuseEscalation ~= nil then
+		assert(type(options.AbuseEscalation) == "table", "Security.AbuseEscalation must be a table")
+		local escalation = options.AbuseEscalation
+		for _, name in { "WarningThreshold", "ThrottleThreshold", "KickThreshold" } do
+			local value = escalation[name] or 0
+			assert(type(value) == "number" and value >= 0 and value % 1 == 0, "Security.AbuseEscalation." .. name .. " must be a non-negative integer")
+		end
+		local window = escalation.Window or 30
+		local duration = escalation.ThrottleDuration or 5
+		assert(type(window) == "number" and window > 0 and window < math.huge, "Security.AbuseEscalation.Window must be finite and positive")
+		assert(type(duration) == "number" and duration >= 0 and duration < math.huge, "Security.AbuseEscalation.ThrottleDuration must be finite and non-negative")
+		assert(escalation.KickEnabled == nil or type(escalation.KickEnabled) == "boolean", "Security.AbuseEscalation.KickEnabled must be a boolean")
+		assert(escalation.CountReasons == nil or type(escalation.CountReasons) == "table", "Security.AbuseEscalation.CountReasons must be a table")
+		assert(escalation.KickMessage == nil or type(escalation.KickMessage) == "string", "Security.AbuseEscalation.KickMessage must be a string")
+		options.AbuseEscalation = merge({
+			WarningThreshold = 0,
+			ThrottleThreshold = 0,
+			KickThreshold = 0,
+			Window = 30,
+			ThrottleDuration = 5,
+			KickEnabled = false,
+			KickMessage = "Disconnected for repeated remote abuse.",
+			CountReasons = DEFAULT_ABUSE_REASONS,
+		}, escalation)
+	end
 
 	local rate = options.RequestsPerSecond
 	local burst = options.Burst
