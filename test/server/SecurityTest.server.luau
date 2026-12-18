@@ -227,4 +227,67 @@ assert(optionalSchema(player, table.pack("hello")) == true)
 assert(optionalSchema(player, table.pack("hello", "world")) == true)
 assert(optionalSchema(player, table.pack("hello", "too-long-value")) == false)
 
+
+-- Escalation counts repeated traffic pressure, not ordinary schema mistakes.
+local escalationActions = {}
+local escalationPlayer = {
+	Kick = function()
+		error("Kicking must remain opt-in")
+	end,
+}
+local escalationPolicy = {
+	WarningThreshold = 1,
+	ThrottleThreshold = 2,
+	KickThreshold = 3,
+	Window = 30,
+	ThrottleDuration = 0,
+	KickEnabled = false,
+}
+local function escalationCallback(_, _, _, action, score)
+	table.insert(escalationActions, action .. ":" .. score)
+end
+local function triggerRateAbuse(remoteName)
+	local middleware = create({
+		RequestsPerSecond = 0.001,
+		Burst = 1,
+		AbuseEscalation = escalationPolicy,
+		OnEscalation = escalationCallback,
+	}, "SecurityEscalation", remoteName)
+	assert(middleware(escalationPlayer, table.pack("first")) == true)
+	assert(middleware(escalationPlayer, table.pack("second")) == false)
+end
+triggerRateAbuse("RateOne")
+triggerRateAbuse("RateTwo")
+triggerRateAbuse("RateThree")
+assert(table.find(escalationActions, "warning:1") ~= nil, "Warning threshold should be reported once")
+assert(table.find(escalationActions, "throttle:2") ~= nil, "Throttle threshold should be reported once")
+assert(table.find(escalationActions, "kick:3") ~= nil, "Kick threshold should be reported even when kicking is disabled")
+
+local schemaEscalationReported = false
+local schemaMistake = create({
+	Schema = { "number" },
+	AbuseEscalation = { WarningThreshold = 1 },
+	OnEscalation = function()
+		schemaEscalationReported = true
+	end,
+}, "SecurityEscalation", "SchemaMistake")
+assert(schemaMistake(escalationPlayer, table.pack("not a number")) == false)
+assert(not schemaEscalationReported, "Ordinary schema mistakes must not trigger abuse escalation")
+
+local guardEscalations = {}
+local escalationGuard = Security.CreateRequestGuard({
+	MaxConcurrentRequests = 1,
+	AbuseEscalation = {
+		WarningThreshold = 1,
+	},
+	OnEscalation = function(_, _, _, action)
+		table.insert(guardEscalations, action)
+	end,
+}, "SecurityEscalation", "Concurrency")
+assert(escalationGuard(escalationPlayer) == true)
+assert(escalationGuard(escalationPlayer) == false)
+assert(guardEscalations[1] == "warning", "Concurrency guard should share abuse escalation policy")
+Security.ReleaseRequest(escalationPlayer, "SecurityEscalation", "Concurrency")
+Security._CleanupPlayer(escalationPlayer)
+
 print("[KnitSecurity] All security middleware tests passed.")
