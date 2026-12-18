@@ -85,6 +85,19 @@ assert(Security.ValidateResponse(responsePolicy, player, "SecurityTest", "Respon
 assert(responseRejected)
 assert(Security.ValidateResponse({ ValidateResponse = function() return true end, MaxStringLength = 4 }, player, "SecurityTest", "BoundedResponse", table.pack("oversized")) == false)
 
+-- The outbound middleware factory enforces the same response policy on remote payloads.
+local outboundPolicy = Security.CreateOutboundMiddleware(responsePolicy, "SecurityTest", "OutboundResponse")
+assert(outboundPolicy ~= nil)
+assert(outboundPolicy(player, table.pack({ Public = true })) == true)
+responseRejected = false
+assert(outboundPolicy(player, table.pack({ Private = true })) == false)
+assert(responseRejected, "Outbound middleware should report rejected responses")
+assert(
+	Security.CreateOutboundMiddleware({ Enabled = false, ValidateResponse = function() return false end }, "SecurityTest", "DisabledResponse")
+		== nil,
+	"Disabled security should not create outbound middleware"
+)
+
 -- Explicit opt-out is supported.
 assert(create(false, "SecurityTest", "Disabled") == nil)
 
