@@ -470,18 +470,28 @@ function KnitServer.Start(options: KnitOptions?)
 							if type(securityOptions) == "table" and securityOptions.SanitizeErrors == false then
 								error(results[2], 0)
 							end
-							warn("[KnitSecurity] Remote method failed: " .. service.Name .. "." .. k .. "\n" .. tostring(results[2]))
+							warn(
+								"[KnitSecurity] Remote method failed: "
+									.. service.Name
+									.. "."
+									.. k
+									.. "\n"
+									.. tostring(results[2])
+							)
 							return nil
 						end
 						return table.unpack(results, 2, results.n)
 					end
 					service.KnitComm:WrapMethod(service.Client, k, GetInboundMiddleware(service, k, inbound), outbound)
 				elseif v == SIGNAL_MARKER then
-					service.Client[k] = service.KnitComm:CreateSignal(k, false, GetInboundMiddleware(service, k, inbound), outbound)
+					service.Client[k] =
+						service.KnitComm:CreateSignal(k, false, GetInboundMiddleware(service, k, inbound), outbound)
 				elseif v == UNRELIABLE_SIGNAL_MARKER then
-					service.Client[k] = service.KnitComm:CreateSignal(k, true, GetInboundMiddleware(service, k, inbound), outbound)
+					service.Client[k] =
+						service.KnitComm:CreateSignal(k, true, GetInboundMiddleware(service, k, inbound), outbound)
 				elseif type(v) == "table" and v[1] == PROPERTY_MARKER then
-					service.Client[k] = service.KnitComm:CreateProperty(k, v[2], GetInboundMiddleware(service, k, inbound), outbound)
+					service.Client[k] =
+						service.KnitComm:CreateProperty(k, v[2], GetInboundMiddleware(service, k, inbound), outbound)
 				end
 			end
 		end
