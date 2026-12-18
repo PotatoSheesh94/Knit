@@ -170,4 +170,4 @@ end
 
 ## Controller dependencies and lifecycle errors
 
-Controllers can declare `Dependencies = { "OtherController" }` to initialize after the controllers they depend on. Knit validates missing dependencies and dependency cycles before startup. Duplicate controller names are rejected. `Knit.Start({ OnControllerError = function(stage, controllerName, error) ... end })` receives isolated `KnitInit` and `KnitStart` failures; one controller's exception does not prevent unrelated controllers from receiving their lifecycle hooks.
+Controllers can declare `Dependencies = { "OtherController" }` to initialize after the controllers they depend on. Knit validates missing dependencies and dependency cycles before startup. Independent controller initialization hooks run concurrently; if a dependency fails, dependent controllers are skipped while unrelated controllers continue. Duplicate controller names are rejected. `Knit.Start({ OnControllerError = function(stage, controllerName, error) ... end })` receives isolated `KnitInit` and `KnitStart` failures; one controller's exception does not prevent unrelated controllers from receiving their lifecycle hooks.

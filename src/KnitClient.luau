@@ -421,6 +421,7 @@ function KnitClient.Start(options: KnitOptions?)
 	end
 
 	local controllerOrder = GetControllerOrder()
+	local controllerInitSucceeded = {}
 	started = true
 	table.freeze(controllers)
 
@@ -436,14 +437,25 @@ function KnitClient.Start(options: KnitOptions?)
 			end
 
 			local initPromise = Promise.all(dependencyPromises):andThen(function()
+				for _, dependencyName in controller.Dependencies or {} do
+					if controllerInitSucceeded[dependencyName] == false then
+						controllerInitSucceeded[controller.Name] = false
+						ReportControllerError("KnitInitSkipped", controller, "A controller dependency failed to initialize")
+						return
+					end
+				end
+
 				if type(controller.KnitInit) == "function" then
 					debug.setmemorycategory(controller.Name)
 					local ok, err = xpcall(function()
 						controller:KnitInit()
 					end, debug.traceback)
+					controllerInitSucceeded[controller.Name] = ok
 					if not ok then
 						ReportControllerError("KnitInit", controller, err)
 					end
+				else
+					controllerInitSucceeded[controller.Name] = true
 				end
 			end)
 			initPromises[controller.Name] = initPromise
@@ -454,7 +466,9 @@ function KnitClient.Start(options: KnitOptions?)
 		-- Run start hooks independently so yielding or failing in one controller
 		-- cannot block unrelated controllers.
 		for _, controller in controllerOrder do
-			if type(controller.KnitStart) == "function" then
+			if controllerInitSucceeded[controller.Name] == false then
+				ReportControllerError("KnitStartSkipped", controller, "Controller initialization or a dependency failed")
+			elseif type(controller.KnitStart) == "function" then
 				task.spawn(function()
 					debug.setmemorycategory(controller.Name)
 					local ok, err = xpcall(function()

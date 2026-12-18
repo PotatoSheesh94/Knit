@@ -19,6 +19,18 @@ function BrokenController:KnitStart()
 	error("Intentional controller start isolation test")
 end
 
+local dependentControllerInitRan = false
+local DependentOnBrokenController = Knit.CreateController({
+	Name = "DependentOnBrokenController",
+	Dependencies = { "BrokenController" },
+})
+function DependentOnBrokenController:KnitInit()
+	dependentControllerInitRan = true
+end
+function DependentOnBrokenController:KnitStart()
+	error("A controller with a failed dependency must not start")
+end
+
 local HealthyStartController = Knit.CreateController({
 	Name = "HealthyStartController",
 })
@@ -63,7 +75,10 @@ Knit.Start({
 		assert(table.find(controllerInitOrder, "MyController") ~= nil, "Dependent controller should initialize")
 		assert(table.find(controllerInitOrder, "HealthyStartController") ~= nil, "Healthy controller should start")
 		assert(table.find(controllerErrors, "KnitInit:BrokenController") ~= nil, "Controller KnitInit errors should be isolated")
-		assert(table.find(controllerErrors, "KnitStart:BrokenController") ~= nil, "Controller KnitStart errors should be isolated")
+		assert(table.find(controllerErrors, "KnitInitSkipped:DependentOnBrokenController") ~= nil, "Dependent controller initialization should be skipped")
+		assert(table.find(controllerErrors, "KnitStartSkipped:DependentOnBrokenController") ~= nil, "Dependent controller start should be skipped")
+		assert(not dependentControllerInitRan, "Dependent controller must not initialize after its dependency fails")
+		assert(table.find(controllerErrors, "KnitStartSkipped:BrokenController") ~= nil, "A controller with failed initialization must not start")
 
 		-- Bypass Knit.GetService and invoke the underlying Roblox remotes directly.
 		local servicesFolder = game:GetService("ReplicatedStorage").Test.Knit:WaitForChild("Services")

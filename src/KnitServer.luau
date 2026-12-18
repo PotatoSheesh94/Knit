@@ -554,6 +554,7 @@ function KnitServer.Start(options: KnitOptions?)
 	)
 
 	local serviceOrder = GetServiceOrder()
+	local serviceInitSucceeded = {}
 	started = true
 	table.freeze(services)
 
@@ -699,14 +700,25 @@ function KnitServer.Start(options: KnitOptions?)
 			end
 
 			local initPromise = Promise.all(dependencyPromises):andThen(function()
+				for _, dependencyName in service.Dependencies or {} do
+					if serviceInitSucceeded[dependencyName] == false then
+						serviceInitSucceeded[service.Name] = false
+						ReportServiceError("KnitInitSkipped", service, "A service dependency failed to initialize")
+						return
+					end
+				end
+
 				if type(service.KnitInit) == "function" then
 					debug.setmemorycategory(service.Name)
 					local ok, err = xpcall(function()
 						service:KnitInit()
 					end, debug.traceback)
+					serviceInitSucceeded[service.Name] = ok
 					if not ok then
 						ReportServiceError("KnitInit", service, err)
 					end
+				else
+					serviceInitSucceeded[service.Name] = true
 				end
 			end)
 			initPromises[service.Name] = initPromise
@@ -718,7 +730,9 @@ function KnitServer.Start(options: KnitOptions?)
 		-- Run start hooks independently so yielding or failing in one service
 		-- cannot block unrelated services.
 		for _, service in serviceOrder do
-			if type(service.KnitStart) == "function" then
+			if serviceInitSucceeded[service.Name] == false then
+				ReportServiceError("KnitStartSkipped", service, "Service initialization or a dependency failed")
+			elseif type(service.KnitStart) == "function" then
 				task.spawn(function()
 					debug.setmemorycategory(service.Name)
 					local ok, err = xpcall(function()

@@ -17,6 +17,18 @@ function BrokenInitService:KnitInit()
 	error("Intentional lifecycle isolation test")
 end
 
+local dependentInitRan = false
+local DependentOnBrokenService = Knit.CreateService({
+	Name = "DependentOnBrokenService",
+	Dependencies = { "BrokenInitService" },
+})
+function DependentOnBrokenService:KnitInit()
+	dependentInitRan = true
+end
+function DependentOnBrokenService:KnitStart()
+	error("A service with a failed dependency must not start")
+end
+
 local BrokenStartService = Knit.CreateService({
 	Name = "BrokenStartService",
 })
@@ -179,6 +191,9 @@ Knit.Start({
 		assert(table.find(initializationOrder, "MyService") ~= nil, "Healthy service should initialize after its dependency")
 		assert(table.find(initializationOrder, "HealthyStartService") ~= nil, "Healthy KnitStart should run")
 		assert(table.find(lifecycleErrors, "KnitInit:BrokenInitService") ~= nil, "KnitInit errors should be isolated and reported")
+		assert(table.find(lifecycleErrors, "KnitInitSkipped:DependentOnBrokenService") ~= nil, "Services with failed dependencies should skip initialization")
+		assert(table.find(lifecycleErrors, "KnitStartSkipped:DependentOnBrokenService") ~= nil, "Services with failed dependencies should skip KnitStart")
+		assert(not dependentInitRan, "Dependent service must not initialize after its dependency fails")
 		assert(table.find(lifecycleErrors, "KnitStart:BrokenStartService") ~= nil, "KnitStart errors should be isolated and reported")
 		task.delay(1, function()
 			assert(not protectedActionExecuted, "Unauthorized direct RemoteFunction call must not execute")
