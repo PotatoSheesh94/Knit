@@ -14,17 +14,21 @@ Unless disabled, each remote gets an independent per-player token bucket and bou
 | --- | ---: | --- |
 | `RequestsPerSecond` | 30 | Token refill rate |
 | `Burst` | 60 | Initial and maximum token balance |
+| `Cooldown` | 0 seconds | Optional minimum interval between accepted calls to a remote |
+| `GlobalRequestsPerSecond` / `GlobalBurst` | disabled | Optional server-wide token bucket per remote endpoint |
+| `MaxRejectedRequests` | 0 (disabled) | Optional rejected-request threshold per player/window for abuse telemetry |
 | `MaxPayloadDepth` | 12 | Maximum nested table depth |
 | `MaxPayloadNodes` | 1,000 | Maximum values visited |
 | `MaxStringLength` | 16,384 bytes | Maximum individual string/key length |
 | `MaxPayloadBytes` | 65,536 bytes | Aggregate string and table-key budget per request |
 | `MaxTableEntries` | 200 | Maximum entries in one table |
 | `MaxConcurrentRequests` | 8 | Concurrent executions per player and remote method |
+| `RequestTimeout` | 0 (disabled) | Optional response deadline for a remote method |
 | `SanitizeErrors` | `true` | Prevent remote method stack traces from being returned to clients |
 
 Malformed values, cyclic tables, non-finite numbers, unsupported runtime values, and requests over the limits are rejected before user middleware or service methods run. Rate-limit state is removed when a player leaves.
 
-RemoteFunction rejections short-circuit with no return values; rejected RemoteSignal requests are dropped. Use `OnRejected` for server-side telemetry. Do not send stack traces or internal details back to clients.
+RemoteFunction rejections short-circuit with no return values; rejected RemoteSignal requests are dropped. Calls over `MaxConcurrentRequests` are rejected immediately rather than queued, so the framework does not accumulate an unbounded request backlog. Use `OnRejected` for server-side telemetry. Do not send stack traces or internal details back to clients.
 
 ## Global configuration
 
@@ -40,6 +44,10 @@ Knit.Start({
         MaxStringLength = 8192,
         MaxPayloadBytes = 32768,
         MaxTableEntries = 100,
+        RequireAuthorization = true,
+        OnTimeout = function(player, serviceName, remoteName, timeoutSeconds)
+            warn("Remote timed out", player.UserId, serviceName, remoteName, timeoutSeconds)
+        end,
 
         OnRejected = function(player, serviceName, remoteName, reason)
             warn("Rejected remote request", player.UserId, serviceName, remoteName, reason)
@@ -86,15 +94,57 @@ function PurchaseService.Client:Purchase(player, itemId)
 end
 ```
 
-A method without an `Authorize` callback is not automatically privileged; developers must define authorization for sensitive operations. Never accept a client-supplied user ID, price, balance, ownership flag, permission, or reward amount as authoritative. Derive the player from the `player` argument supplied by Knit and load authoritative values on the server.
+A method without an `Authorize` callback is allowed by default for backwards compatibility, so developers must define authorization for sensitive operations. Set `RequireAuthorization = true` globally or on a service/method to fail closed: any client remote without its own `Authorize` callback is rejected. Never accept a client-supplied user ID, price, balance, ownership flag, permission, or reward amount as authoritative. Derive the player from the `player` argument supplied by Knit and load authoritative values on the server.
 
-Per-method options support `RequestsPerSecond`, `Burst`, `MaxConcurrentRequests`, `Validate`, and `Authorize`. Global payload limits and `OnRejected` can also be overridden per service or per method. Remote method errors are logged on the server and return `nil` to the caller by default; set `SanitizeErrors = false` only when you explicitly accept the information-disclosure risk.
+Per-method options support `RequestsPerSecond`, `Burst`, `Cooldown`, `RequestTimeout`, `MaxConcurrentRequests`, `Validate`, and `Authorize`. Global settings also support `GlobalRequestsPerSecond`, `GlobalBurst`, `MaxRejectedRequests`, `RejectedWindow`, and an `OnAbuse(player, serviceName, remoteName, rejectedCount)` telemetry callback. The abuse callback is observational: the game decides whether to warn, flag, or disconnect a player. Global payload limits and `OnRejected` can also be overridden per service or per method. Remote method errors are logged on the server and return `nil` to the caller by default; set `SanitizeErrors = false` only when you explicitly accept the information-disclosure risk.
 
 ## Important limitations
 
-- The rate limit is per player and remote endpoint, not a global server-wide budget.
+- The default token bucket is per player and remote endpoint. An optional server-wide token bucket can be enabled per endpoint with `GlobalRequestsPerSecond` and `GlobalBurst`.
 - Payload checks bound table depth, node count, individual and aggregate string sizes, and entry counts; they are not a byte-exact measurement of Roblox's network serialization.
 - Middleware callbacks are synchronous. Do not perform DataStore calls or expensive work inside `Validate` or `Authorize`.
-- Knit does not forcibly cancel a running RemoteFunction handler. `MaxConcurrentRequests` bounds simultaneous work per player and method, but it is not a hard execution timeout. Apply timeouts to yieldable operations inside your service (for example, external requests or Promise chains) and make sure timed-out work cannot later commit stale state.
+- `RequestTimeout` bounds how long the remote caller waits, but Knit cannot forcibly cancel a running RemoteFunction handler. A timed-out handler continues in the background and retains its concurrency slot until it finishes. Use cooperative cancellation/deadlines for yieldable operations and make sure timed-out work cannot later commit stale state.
 - Knit cannot make an unsafe service implementation secure automatically. Re-check ownership, distance, cooldowns, currency, inventory, and game-specific rules inside server-side business logic immediately before changing state.
 - These controls reduce abuse; they do not replace Roblox platform security, server-side game validation, monitoring, or load testing.
+
+
+## Cooldowns, global budgets, and abuse telemetry
+
+Token buckets provide burst control. Use a dedicated cooldown when a gameplay action must have a minimum interval even if the token bucket still has capacity:
+
+```lua
+Security = {
+    Methods = {
+        ClaimDailyReward = {
+            RequestsPerSecond = 1,
+            Burst = 1,
+            Cooldown = 60,
+            Authorize = function(player)
+                return player:GetAttribute("CanClaimDailyReward") == true
+            end,
+        },
+    },
+}
+```
+
+For expensive endpoints, configure a server-wide budget in addition to the per-player budget. Set both `GlobalRequestsPerSecond` and `GlobalBurst` to positive values to enable it. Configure `MaxRejectedRequests` and `RejectedWindow` with `OnAbuse` to observe repeated rejected calls. Do not automatically punish based on a single malformed request; correlate telemetry and apply game-specific policy.
+
+
+## Request timeouts
+
+Set `RequestTimeout` per method to bound how long the remote caller waits for a response. When the deadline expires, Knit returns `nil` and invokes `OnTimeout(player, serviceName, remoteName, timeoutSeconds)` when configured. **This is not forced cancellation:** Roblox does not provide a safe way for Knit to terminate an arbitrary running Luau handler. The handler continues in the background, and its concurrency slot remains occupied until it actually finishes. This prevents timed-out work from silently becoming unbounded. Service code must still use cooperative cancellation/deadlines for external requests and must not commit stale results after a timeout.
+
+## Service lifecycle hardening
+
+Services may declare dependencies to guarantee deterministic initialization order:
+
+```lua
+local InventoryService = Knit.CreateService({
+    Name = "InventoryService",
+    Dependencies = { "DataService", "ProfileService" },
+})
+```
+
+Knit validates dependency names, rejects missing dependencies and dependency cycles before startup, and initializes dependencies before dependents. Duplicate service names are rejected. The `Client` table is an explicit remote API surface: only functions, Knit signals, and Knit properties are accepted; arbitrary tables or values are rejected so private service data cannot be accidentally published.
+
+Knit isolates `KnitInit` and `KnitStart` errors per service. A failing hook is reported through `OnServiceError(stage, serviceName, error)` and does not prevent unrelated services from receiving their lifecycle hooks. A failed hook can still leave that particular service partially initialized; game code should keep initialization transactional and avoid committing partial state before it succeeds.

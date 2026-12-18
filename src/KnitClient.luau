@@ -33,12 +33,14 @@ type PerServiceMiddleware = { [string]: Middleware }
 --[=[
 	@interface ControllerDef
 	.Name string
+	.Dependencies {string}?
 	.[any] any
 	@within KnitClient
 	Used to define a controller when creating it in `CreateController`.
 ]=]
 type ControllerDef = {
 	Name: string,
+	Dependencies: { string }?,
 	[any]: any,
 }
 
@@ -67,6 +69,7 @@ type Service = {
 	.ServicePromises boolean?
 	.Middleware Middleware?
 	.PerServiceMiddleware PerServiceMiddleware?
+	.OnControllerError ((stage: string, controllerName: string, error: any) -> ())?
 	@within KnitClient
 
 	- `ServicePromises` defaults to `true` and indicates if service methods use promises.
@@ -77,6 +80,7 @@ type KnitOptions = {
 	ServicePromises: boolean,
 	Middleware: Middleware?,
 	PerServiceMiddleware: PerServiceMiddleware?,
+	OnControllerError: ((string, string, any) -> ())?,
 }
 
 local defaultOptions: KnitOptions = {
@@ -126,8 +130,47 @@ local onStartedComplete = Instance.new("BindableEvent")
 
 local function DoesControllerExist(controllerName: string): boolean
 	local controller: Controller? = controllers[controllerName]
-
 	return controller ~= nil
+end
+
+local function GetControllerOrder(): { Controller }
+	local ordered = {}
+	local states = {}
+
+	local function visit(controllerName: string)
+		local state = states[controllerName]
+		assert(state ~= 1, `Circular controller dependency detected at "{controllerName}"`)
+		if state == 2 then
+			return
+		end
+		local controller = controllers[controllerName]
+		assert(controller ~= nil, `Unknown controller dependency "{controllerName}"`)
+		states[controllerName] = 1
+		local dependencies = controller.Dependencies or {}
+		assert(type(dependencies) == "table", `Controller "{controllerName}" Dependencies must be an array`)
+		for _, dependencyName in dependencies do
+			assert(type(dependencyName) == "string" and #dependencyName > 0, `Controller "{controllerName}" has an invalid dependency name`)
+			visit(dependencyName)
+		end
+		states[controllerName] = 2
+		table.insert(ordered, controller)
+	end
+
+	for controllerName in controllers do
+		visit(controllerName)
+	end
+	return ordered
+end
+
+local function ReportControllerError(stage: string, controller: Controller, err: any)
+	warn(`[KnitLifecycle] {stage} failed for controller "{controller.Name}": {tostring(err)}`)
+	local callback = selectedOptions and selectedOptions.OnControllerError
+	if type(callback) == "function" then
+		local ok, callbackError = pcall(callback, stage, controller.Name, err)
+		if not ok then
+			warn("[KnitLifecycle] OnControllerError callback failed:", callbackError)
+		end
+	end
 end
 
 local function GetServicesFolder()
@@ -185,6 +228,15 @@ function KnitClient.CreateController(controllerDef: ControllerDef): Controller
 	assert(not started, `Controllers cannot be created after calling "Knit.Start()"`)
 
 	local controller = controllerDef :: Controller
+	if controller.Dependencies ~= nil then
+		assert(type(controller.Dependencies) == "table", "Controller.Dependencies must be an array")
+		local seenDependencies = {}
+		for _, dependencyName in controller.Dependencies do
+			assert(type(dependencyName) == "string" and #dependencyName > 0, "Controller dependencies must be non-empty controller names")
+			assert(not seenDependencies[dependencyName], `Duplicate dependency "{dependencyName}" in controller "{controller.Name}"`)
+			seenDependencies[dependencyName] = true
+		end
+	end
 	controllers[controller.Name] = controller
 
 	return controller
@@ -340,53 +392,52 @@ function KnitClient.Start(options: KnitOptions?)
 		return Promise.reject("Knit already started")
 	end
 
-	started = true
-
-	table.freeze(controllers)
-
-	if options == nil then
-		selectedOptions = defaultOptions
-	else
-		assert(typeof(options) == "table", `KnitOptions should be a table or nil; got {typeof(options)}`)
-		selectedOptions = options
-		for k, v in defaultOptions do
-			if selectedOptions[k] == nil then
-				selectedOptions[k] = v
-			end
+	assert(options == nil or typeof(options) == "table", `KnitOptions should be a table or nil; got {typeof(options)}`)
+	selectedOptions = if options == nil then table.clone(defaultOptions) else table.clone(options)
+	for key, value in defaultOptions do
+		if selectedOptions[key] == nil then
+			selectedOptions[key] = value
 		end
 	end
+	assert(selectedOptions.OnControllerError == nil or type(selectedOptions.OnControllerError) == "function", "KnitOptions.OnControllerError must be a function")
+	assert(selectedOptions.Middleware == nil or type(selectedOptions.Middleware) == "table", "KnitOptions.Middleware must be a table")
 	if type(selectedOptions.PerServiceMiddleware) ~= "table" then
 		selectedOptions.PerServiceMiddleware = {}
 	end
 
+	local controllerOrder = GetControllerOrder()
+	started = true
+	table.freeze(controllers)
+
 	return Promise.new(function(resolve)
-		-- Init:
-		local promisesStartControllers = {}
-
-		for _, controller in controllers do
+		-- Initialize in dependency order and isolate each controller's failure.
+		for _, controller in controllerOrder do
 			if type(controller.KnitInit) == "function" then
-				table.insert(
-					promisesStartControllers,
-					Promise.new(function(r)
-						debug.setmemorycategory(controller.Name)
-						controller:KnitInit()
-						r()
-					end)
-				)
+				debug.setmemorycategory(controller.Name)
+				local ok, err = xpcall(function()
+					controller:KnitInit()
+				end, debug.traceback)
+				if not ok then
+					ReportControllerError("KnitInit", controller, err)
+				end
 			end
 		end
-
-		resolve(Promise.all(promisesStartControllers))
+		resolve()
 	end):andThen(function()
-		-- Start:
-		for _, controller in controllers do
-			if type(controller.KnitStart) == "function" then
-				task.spawn(function()
+		-- Isolate start hooks so one controller cannot block unrelated controllers.
+		task.spawn(function()
+			for _, controller in controllerOrder do
+				if type(controller.KnitStart) == "function" then
 					debug.setmemorycategory(controller.Name)
-					controller:KnitStart()
-				end)
+					local ok, err = xpcall(function()
+						controller:KnitStart()
+					end, debug.traceback)
+					if not ok then
+						ReportControllerError("KnitStart", controller, err)
+					end
+				end
 			end
-		end
+		end)
 
 		startedComplete = true
 		onStartedComplete:Fire()

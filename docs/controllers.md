@@ -166,3 +166,8 @@ function CameraController:KnitInit()
 	print("CameraController KnitInit called")
 end
 ```
+
+
+## Controller dependencies and lifecycle errors
+
+Controllers can declare `Dependencies = { "OtherController" }` to initialize after the controllers they depend on. Knit validates missing dependencies and dependency cycles before startup. Duplicate controller names are rejected. `Knit.Start({ OnControllerError = function(stage, controllerName, error) ... end })` receives isolated `KnitInit` and `KnitStart` failures; one controller's exception does not prevent unrelated controllers from receiving their lifecycle hooks.

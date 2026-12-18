@@ -70,4 +70,50 @@ Security.ReleaseRequest(player, "SecurityTest", "Concurrent")
 -- Explicit opt-out is supported.
 assert(create(false, "SecurityTest", "Disabled") == nil)
 
+-- Dedicated cooldown rejects otherwise-valid requests inside the cooldown window.
+local cooled = create({
+	RequestsPerSecond = 100,
+	Burst = 10,
+	Cooldown = 60,
+}, "SecurityTest", "Cooldown")
+assert(cooled(player, table.pack("first")) == true)
+assert(cooled(player, table.pack("second")) == false)
+
+-- A server-wide budget is shared across players for the same remote.
+local secondPlayer = {}
+local globalLimited = create({
+	RequestsPerSecond = 100,
+	Burst = 10,
+	GlobalRequestsPerSecond = 0.001,
+	GlobalBurst = 1,
+}, "SecurityTest", "GlobalLimit")
+assert(globalLimited(player, table.pack("first")) == true)
+assert(globalLimited(secondPlayer, table.pack("second")) == false)
+
+-- Repeated rejection telemetry fires at the configured threshold.
+local abuseDetected = false
+local abuseLimited = create({
+	MaxRejectedRequests = 1,
+	OnAbuse = function(rejectedPlayer, serviceName, remoteName, count)
+		abuseDetected = rejectedPlayer == player and serviceName == "SecurityTest" and remoteName == "Abuse" and count == 1
+	end,
+	Methods = {
+		Abuse = {
+			Validate = function()
+				return false
+			end,
+		},
+	},
+}, "SecurityTest", "Abuse")
+assert(abuseLimited(player, table.pack("bad")) == false)
+assert(abuseDetected)
+
+
+-- RequireAuthorization fails closed when no per-remote policy is supplied.
+local requireAuthorization = create({
+	RequireAuthorization = true,
+}, "SecurityTest", "MissingAuthorization")
+assert(requireAuthorization(player, table.pack("request")) == false)
+
+
 print("[KnitSecurity] All security middleware tests passed.")

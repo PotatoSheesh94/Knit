@@ -1,7 +1,118 @@
 local Knit = require(game:GetService("ReplicatedStorage").Test.Knit)
 
+local initializationOrder = {}
+local lifecycleErrors = {}
+local DependencyService = Knit.CreateService({
+	Name = "DependencyService",
+})
+function DependencyService:KnitInit()
+	table.insert(initializationOrder, "DependencyService")
+end
+
+local BrokenInitService = Knit.CreateService({
+	Name = "BrokenInitService",
+	Dependencies = { "DependencyService" },
+})
+function BrokenInitService:KnitInit()
+	error("Intentional lifecycle isolation test")
+end
+
+local BrokenStartService = Knit.CreateService({
+	Name = "BrokenStartService",
+})
+function BrokenStartService:KnitStart()
+	error("Intentional KnitStart isolation test")
+end
+
+local HealthyStartService = Knit.CreateService({
+	Name = "HealthyStartService",
+})
+function HealthyStartService:KnitStart()
+	table.insert(initializationOrder, "HealthyStartService")
+end
+
+local protectedActionExecuted = false
+local protectedSignalExecuted = false
+local slowActionStarted = 0
+local slowActionCompleted = false
+local slowActionTimeouts = 0
+local payloadProbeExecuted = false
+local spamProbeExecutions = 0
+local ProtectedService = Knit.CreateService({
+	Name = "ProtectedService",
+	Security = {
+		RequireAuthorization = true,
+		OnTimeout = function(_player, _serviceName, remoteName, _timeout)
+			if remoteName == "SlowAction" then
+				slowActionTimeouts += 1
+			end
+		end,
+		Methods = {
+			SlowAction = {
+				RequestTimeout = 0.05,
+				MaxConcurrentRequests = 1,
+				Authorize = function()
+					return true
+				end,
+			},
+			PayloadProbe = {
+				Authorize = function()
+					return true
+				end,
+			},
+			SpamProbe = {
+				RequestsPerSecond = 1,
+				Burst = 1,
+				Authorize = function()
+					return true
+				end,
+			},
+			AdminAction = {
+				Validate = function(_, args)
+					return type(args[1]) == "string"
+				end,
+				Authorize = function()
+					return false
+				end,
+			},
+			AdminSignal = {
+				Authorize = function()
+					return false
+				end,
+			},
+		},
+	},
+	Client = {
+		AdminSignal = Knit.CreateSignal(),
+	},
+})
+function ProtectedService.Client:AdminAction(_player, _reason)
+	protectedActionExecuted = true
+	return "executed"
+end
+function ProtectedService.Client:SlowAction(_player)
+	slowActionStarted += 1
+	task.wait(0.2)
+	slowActionCompleted = true
+	return "finished"
+end
+function ProtectedService.Client:PayloadProbe(_player, _payload)
+	payloadProbeExecuted = true
+	return "accepted"
+end
+function ProtectedService.Client:SpamProbe(_player)
+	spamProbeExecutions += 1
+	return "accepted"
+end
+function ProtectedService:KnitInit()
+	self.Client.AdminSignal:Connect(function()
+		protectedSignalExecuted = true
+	end)
+end
+
 local MyService = Knit.CreateService({
 	Name = "MyService",
+	Dependencies = { "DependencyService" },
 	Client = {
 		TestEvent = Knit.CreateSignal(),
 		TestProperty = Knit.CreateProperty("Hello"),
@@ -23,6 +134,8 @@ local MyService = Knit.CreateService({
 })
 
 function MyService:KnitInit()
+	assert(table.find(initializationOrder, "DependencyService") ~= nil, "Dependencies must initialize first")
+	table.insert(initializationOrder, "MyService")
 	self.Client.TestEvent:Connect(function(player, msg)
 		print("Got message from client event:", player, msg)
 		self.Client.TestEvent:Fire(player, msg:lower())
@@ -34,7 +147,17 @@ function MyService.Client:TestMethod(player, msg)
 	return msg:upper()
 end
 
+assert(not pcall(function()
+	Knit.CreateService({ Name = "MyService" })
+end), "Duplicate service registration should fail")
+assert(not pcall(function()
+	Knit.CreateService({ Name = "InvalidExposureService", Client = { PrivateData = { Secret = true } } })
+end), "Unsupported client data should not be exposed")
+
 Knit.Start({
+	OnServiceError = function(stage, serviceName, err)
+		table.insert(lifecycleErrors, stage .. ":" .. serviceName)
+	end,
 	Middleware = {
 		Inbound = {
 			function(player, ...)
@@ -52,5 +175,21 @@ Knit.Start({
 })
 	:andThen(function()
 		print("KnitServer started")
+		task.wait(0.1)
+		assert(table.find(initializationOrder, "MyService") ~= nil, "Healthy service should initialize after its dependency")
+		assert(table.find(initializationOrder, "HealthyStartService") ~= nil, "Healthy KnitStart should run")
+		assert(table.find(lifecycleErrors, "KnitInit:BrokenInitService") ~= nil, "KnitInit errors should be isolated and reported")
+		assert(table.find(lifecycleErrors, "KnitStart:BrokenStartService") ~= nil, "KnitStart errors should be isolated and reported")
+		task.delay(1, function()
+			assert(not protectedActionExecuted, "Unauthorized direct RemoteFunction call must not execute")
+			assert(not protectedSignalExecuted, "Unauthorized direct RemoteEvent call must not execute")
+			assert(slowActionStarted == 1, "Timed-out request must remain concurrency-limited until work completes")
+			assert(slowActionCompleted, "A timed-out handler is not forcibly cancelled")
+			assert(slowActionTimeouts == 1, "Request timeout telemetry should fire once")
+			assert(not payloadProbeExecuted, "Oversized direct payload must be rejected before method execution")
+			assert(spamProbeExecutions == 1, "Direct remote spam must be rate limited")
+			print("[KnitSecurity] Hostile-client remote regression tests passed")
+		end)
+		print("[KnitLifecycle] Lifecycle regression tests passed")
 	end)
 	:catch(warn)

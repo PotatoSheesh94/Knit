@@ -30,9 +30,11 @@ type ServerMiddleware = { ServerMiddlewareFn }
 	.Client table?
 	.Middleware Middleware?
 	.Security table?
+	.Dependencies {string}?
+	.Dependencies {string}?
 	.[any] any
 	@within KnitServer
-	Used to define a service when creating it in `CreateService`.
+	Used to define a service when creating it in `CreateService`. Dependencies are initialized before the service that declares them.
 
 	The middleware tables provided will be used instead of the Knit-level
 	middleware (if any). This allows fine-tuning each service's middleware.
@@ -43,6 +45,7 @@ type ServiceDef = {
 	Client: { [any]: any }?,
 	Middleware: Middleware?,
 	Security: any?,
+	Dependencies: { string }?,
 	[any]: any,
 }
 
@@ -76,19 +79,24 @@ type ServiceClient = {
 	@interface KnitOptions
 	.Middleware Middleware?
 	.Security table?
+	.OnServiceError ((stage: string, serviceName: string, error: any) -> ())?
 	@within KnitServer
 
 	- Middleware will apply to all services _except_ ones that define
 	their own middleware.
+	- Security applies server-side validation, throttling, and authorization hooks.
+	- OnServiceError receives (stage, serviceName, error) for isolated lifecycle failures.
 ]=]
 type KnitOptions = {
 	Middleware: Middleware?,
 	Security: any?,
+	OnServiceError: ((string, string, any) -> ())?,
 }
 
 local defaultOptions: KnitOptions = {
 	Middleware = nil,
 	Security = {},
+	OnServiceError = nil,
 }
 
 local selectedOptions = nil
@@ -174,6 +182,21 @@ local function GetSecurityOptions(service: Service)
 	return config
 end
 
+local function GetRemoteSecurityOptions(service: Service, remoteName: string)
+	local config = GetSecurityOptions(service)
+	if type(config) ~= "table" then
+		return config
+	end
+	local options = table.clone(config)
+	local methodOptions = type(options.Methods) == "table" and options.Methods[remoteName] or nil
+	if type(methodOptions) == "table" then
+		for key, value in methodOptions do
+			options[key] = value
+		end
+	end
+	return options
+end
+
 local function GetInboundMiddleware(service: Service, remoteName: string, middleware: ServerMiddleware?)
 	local config = GetSecurityOptions(service)
 	local securityMiddleware = KnitSecurity.CreateInboundMiddleware(config, service.Name, remoteName)
@@ -190,8 +213,52 @@ end
 
 local function DoesServiceExist(serviceName: string): boolean
 	local service: Service? = services[serviceName]
-
 	return service ~= nil
+end
+
+local function GetServiceOrder(): { Service }
+	local ordered = {}
+	local states = {}
+
+	local function visit(serviceName: string)
+		local state = states[serviceName]
+		assert(state ~= 1, `Circular service dependency detected at "{serviceName}"`)
+		if state == 2 then
+			return
+		end
+
+		local service = services[serviceName]
+		assert(service ~= nil, `Unknown service dependency "{serviceName}"`)
+		states[serviceName] = 1
+
+		local dependencies = service.Dependencies or {}
+		assert(type(dependencies) == "table", `Service "{serviceName}" Dependencies must be an array`)
+		for _, dependencyName in dependencies do
+			assert(type(dependencyName) == "string" and #dependencyName > 0, `Service "{serviceName}" has an invalid dependency name`)
+			assert(dependencyName ~= serviceName, `Service "{serviceName}" cannot depend on itself`)
+			visit(dependencyName)
+		end
+
+		states[serviceName] = 2
+		table.insert(ordered, service)
+	end
+
+	for serviceName in services do
+		visit(serviceName)
+	end
+
+	return ordered
+end
+
+local function ReportServiceError(stage: string, service: Service, err: any)
+	warn(`[KnitLifecycle] {stage} failed for service "{service.Name}": {tostring(err)}`)
+	local callback = selectedOptions and selectedOptions.OnServiceError
+	if type(callback) == "function" then
+		local ok, callbackError = pcall(callback, stage, service.Name, err)
+		if not ok then
+			warn("[KnitLifecycle] OnServiceError callback failed:", callbackError)
+		end
+	end
 end
 
 --[=[
@@ -231,15 +298,41 @@ function KnitServer.CreateService(serviceDef: ServiceDef): Service
 	assert(not started, `Services cannot be created after calling "Knit.Start()"`)
 
 	local service = serviceDef
-	service.KnitComm = ServerComm.new(knitRepServiceFolder, serviceDef.Name)
-
-	if type(service.Client) ~= "table" then
-		service.Client = { Server = service }
-	else
-		if service.Client.Server ~= service then
-			service.Client.Server = service
+	if service.Dependencies ~= nil then
+		assert(type(service.Dependencies) == "table", "Service.Dependencies must be an array")
+		local seenDependencies = {}
+		for _, dependencyName in service.Dependencies do
+			assert(type(dependencyName) == "string" and #dependencyName > 0, "Service dependencies must be non-empty service names")
+			assert(not seenDependencies[dependencyName], `Duplicate dependency "{dependencyName}" in service "{service.Name}"`)
+			seenDependencies[dependencyName] = true
 		end
 	end
+
+	if service.Client == nil then
+		service.Client = {}
+	else
+		assert(type(service.Client) == "table", "Service.Client must be a table")
+	end
+	assert(service.Client.Server == nil or service.Client.Server == service, "Service.Client.Server is reserved for Knit")
+	service.Client.Server = service
+
+	-- Client is an explicit remote surface. Reject accidental data exposure and
+	-- reserved-key collisions before allocating Comm instances.
+	for remoteName, remoteDefinition in service.Client do
+		if remoteName == "Server" then
+			continue
+		end
+		assert(type(remoteName) == "string" and #remoteName > 0, "Client remote names must be non-empty strings")
+		assert(
+			type(remoteDefinition) == "function"
+				or remoteDefinition == SIGNAL_MARKER
+				or remoteDefinition == UNRELIABLE_SIGNAL_MARKER
+				or (type(remoteDefinition) == "table" and remoteDefinition[1] == PROPERTY_MARKER),
+			`Unsupported Client entry "{remoteName}" in service "{service.Name}"; only methods, signals, and properties are exposed`
+		)
+	end
+
+	service.KnitComm = ServerComm.new(knitRepServiceFolder, serviceDef.Name)
 
 	services[service.Name] = service
 
@@ -428,27 +521,29 @@ function KnitServer.Start(options: KnitOptions?)
 		return Promise.reject("Knit already started")
 	end
 
-	started = true
-
-	table.freeze(services)
-
-	if options == nil then
-		selectedOptions = defaultOptions
-	else
-		assert(typeof(options) == "table", `KnitOptions should be a table or nil; got {typeof(options)}`)
-		selectedOptions = options
-		for k, v in defaultOptions do
-			if selectedOptions[k] == nil then
-				selectedOptions[k] = v
-			end
+	assert(options == nil or typeof(options) == "table", `KnitOptions should be a table or nil; got {typeof(options)}`)
+	selectedOptions = if options == nil then table.clone(defaultOptions) else table.clone(options)
+	for key, value in defaultOptions do
+		if selectedOptions[key] == nil then
+			selectedOptions[key] = value
 		end
 	end
+	assert(
+		selectedOptions.Security == false or type(selectedOptions.Security) == "table",
+		"KnitOptions.Security must be a table or false"
+	)
+	assert(selectedOptions.Middleware == nil or type(selectedOptions.Middleware) == "table", "KnitOptions.Middleware must be a table")
+	assert(selectedOptions.OnServiceError == nil or type(selectedOptions.OnServiceError) == "function", "KnitOptions.OnServiceError must be a function")
+
+	local serviceOrder = GetServiceOrder()
+	started = true
+	table.freeze(services)
 
 	return Promise.new(function(resolve)
 		local knitMiddleware = if selectedOptions.Middleware ~= nil then selectedOptions.Middleware else {}
 
-		-- Bind remotes:
-		for _, service in services do
+		-- Bind only explicitly declared remote methods, signals, and properties.
+		for _, service in serviceOrder do
 			local middleware = if service.Middleware ~= nil then service.Middleware else {}
 			local inbound = if middleware.Inbound ~= nil then middleware.Inbound else knitMiddleware.Inbound
 			local outbound = if middleware.Outbound ~= nil then middleware.Outbound else knitMiddleware.Outbound
@@ -460,14 +555,82 @@ function KnitServer.Start(options: KnitOptions?)
 					local method = v
 					local securityOptions = GetSecurityOptions(service)
 					local requestGuard = KnitSecurity.CreateRequestGuard(securityOptions, service.Name, k)
+					local remoteSecurityOptions = GetRemoteSecurityOptions(service, k)
 					service.Client[k] = function(self, player, ...)
 						if requestGuard and not requestGuard(player) then
 							return nil
 						end
-						local results = table.pack(xpcall(method, debug.traceback, self, player, ...))
-						KnitSecurity.ReleaseRequest(player, service.Name, k)
+
+						local packedArgs = table.pack(...)
+						local function invoke()
+							local results = table.pack(
+								xpcall(method, debug.traceback, self, player, table.unpack(packedArgs, 1, packedArgs.n))
+							)
+							KnitSecurity.ReleaseRequest(player, service.Name, k)
+							return results
+						end
+
+						local results
+						local requestTimeout = if type(remoteSecurityOptions) == "table" then remoteSecurityOptions.RequestTimeout or 0 else 0
+						if requestTimeout > 0 then
+							local completionEvent = Instance.new("BindableEvent")
+							local eventReference = completionEvent
+							local workerFinished = false
+							local timedOut = false
+
+							task.spawn(function()
+								results = invoke()
+								workerFinished = true
+								if timedOut and not results[1] then
+									warn(
+										"[KnitSecurity] Timed-out remote method later failed: "
+											.. service.Name
+											.. "."
+											.. k
+											.. "\n"
+											.. tostring(results[2])
+									)
+								end
+								if eventReference then
+									eventReference:Fire()
+								end
+							end)
+
+							task.delay(requestTimeout, function()
+								if not workerFinished then
+									timedOut = true
+									if eventReference then
+										eventReference:Fire()
+										eventReference:Destroy()
+										eventReference = nil
+									end
+									local callback = remoteSecurityOptions.OnTimeout
+									if type(callback) == "function" then
+										task.spawn(function()
+											local ok, callbackError = pcall(callback, player, service.Name, k, requestTimeout)
+											if not ok then
+												warn("[KnitSecurity] OnTimeout callback failed:", callbackError)
+											end
+										end)
+									end
+								end
+							end)
+
+							if not workerFinished and not timedOut then
+								completionEvent.Event:Wait()
+							end
+							if timedOut then
+								warn("[KnitSecurity] Remote method exceeded its response timeout: " .. service.Name .. "." .. k)
+								return nil
+							end
+							completionEvent:Destroy()
+							eventReference = nil
+						else
+							results = invoke()
+						end
+
 						if not results[1] then
-							if type(securityOptions) == "table" and securityOptions.SanitizeErrors == false then
+							if type(remoteSecurityOptions) == "table" and remoteSecurityOptions.SanitizeErrors == false then
 								error(results[2], 0)
 							end
 							warn(
@@ -496,32 +659,37 @@ function KnitServer.Start(options: KnitOptions?)
 			end
 		end
 
-		-- Init:
-		local promisesInitServices = {}
-		for _, service in services do
+		-- Initialize in dependency order. A failing service is reported but does
+		-- not prevent unrelated services from initializing.
+		for _, service in serviceOrder do
 			if type(service.KnitInit) == "function" then
-				table.insert(
-					promisesInitServices,
-					Promise.new(function(r)
-						debug.setmemorycategory(service.Name)
-						service:KnitInit()
-						r()
-					end)
-				)
+				debug.setmemorycategory(service.Name)
+				local ok, err = xpcall(function()
+					service:KnitInit()
+				end, debug.traceback)
+				if not ok then
+					ReportServiceError("KnitInit", service, err)
+				end
 			end
 		end
 
-		resolve(Promise.all(promisesInitServices))
+		resolve()
 	end):andThen(function()
-		-- Start:
-		for _, service in services do
-			if type(service.KnitStart) == "function" then
-				task.spawn(function()
+		-- Start hooks are isolated so one service cannot prevent other services
+		-- from receiving their KnitStart callback.
+		task.spawn(function()
+			for _, service in serviceOrder do
+				if type(service.KnitStart) == "function" then
 					debug.setmemorycategory(service.Name)
-					service:KnitStart()
-				end)
+					local ok, err = xpcall(function()
+						service:KnitStart()
+					end, debug.traceback)
+					if not ok then
+						ReportServiceError("KnitStart", service, err)
+					end
+				end
 			end
-		end
+		end)
 
 		startedComplete = true
 		onStartedComplete:Fire()

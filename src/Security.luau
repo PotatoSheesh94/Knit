@@ -11,6 +11,12 @@ local DEFAULTS = {
 	Enabled = true,
 	RequestsPerSecond = 30,
 	Burst = 60,
+	Cooldown = 0,
+	RequestTimeout = 0,
+	GlobalRequestsPerSecond = 0,
+	GlobalBurst = 0,
+	MaxRejectedRequests = 0,
+	RejectedWindow = 10,
 	MaxPayloadDepth = 12,
 	MaxPayloadNodes = 1000,
 	MaxStringLength = 16384,
@@ -18,6 +24,7 @@ local DEFAULTS = {
 	MaxTableEntries = 200,
 	MaxConcurrentRequests = 8,
 	SanitizeErrors = true,
+	RequireAuthorization = false,
 	-- Per-remote policy:
 	-- Methods = {
 	--   Purchase = {
@@ -32,7 +39,10 @@ local DEFAULTS = {
 }
 
 local buckets = {}
+local globalBuckets = {}
 local activeRequests = {}
+local cooldowns = {}
+local rejectedRequests = {}
 local playerRemovingConnection
 
 local function merge(base, override)
@@ -46,6 +56,26 @@ local function merge(base, override)
 end
 
 local function reject(options, player, serviceName, remoteName, reason)
+	local now = os.clock()
+	local maxRejected = options.MaxRejectedRequests
+	if type(maxRejected) == "number" and maxRejected > 0 then
+		local state = rejectedRequests[player]
+		if not state or now - state.windowStart >= options.RejectedWindow then
+			state = { count = 0, windowStart = now }
+			rejectedRequests[player] = state
+		end
+		state.count += 1
+		if state.count == maxRejected then
+			local abuseCallback = options.OnAbuse
+			if type(abuseCallback) == "function" then
+				local ok, err = pcall(abuseCallback, player, serviceName, remoteName, state.count)
+				if not ok then
+					warn("[KnitSecurity] OnAbuse callback failed:", err)
+				end
+			end
+		end
+	end
+
 	local callback = options.OnRejected
 	if type(callback) == "function" then
 		local ok, err = pcall(callback, player, serviceName, remoteName, reason)
@@ -193,6 +223,9 @@ function Security.CreateInboundMiddleware(config, serviceName, remoteName)
 	end
 	assert(config == nil or type(config) == "table", "Knit Security options must be a table or false")
 	local options = merge(DEFAULTS, config)
+	assert(type(options.Enabled) == "boolean", "Security.Enabled must be a boolean")
+	assert(type(options.SanitizeErrors) == "boolean", "Security.SanitizeErrors must be a boolean")
+	assert(type(options.RequireAuthorization) == "boolean", "Security.RequireAuthorization must be a boolean")
 	if options.Enabled == false then
 		return nil
 	end
@@ -213,9 +246,15 @@ function Security.CreateInboundMiddleware(config, serviceName, remoteName)
 		options.OnRejected == nil or type(options.OnRejected) == "function",
 		"Security.OnRejected must be a function"
 	)
+	assert(options.OnAbuse == nil or type(options.OnAbuse) == "function", "Security.OnAbuse must be a function")
+	assert(options.OnTimeout == nil or type(options.OnTimeout) == "function", "Security.OnTimeout must be a function")
 
 	local rate = options.RequestsPerSecond
 	local burst = options.Burst
+	local cooldown = options.Cooldown
+	local requestTimeout = options.RequestTimeout
+	local globalRate = options.GlobalRequestsPerSecond
+	local globalBurst = options.GlobalBurst
 	local limits = {
 		MaxPayloadDepth = options.MaxPayloadDepth,
 		MaxPayloadNodes = options.MaxPayloadNodes,
@@ -229,6 +268,13 @@ function Security.CreateInboundMiddleware(config, serviceName, remoteName)
 		"Security.RequestsPerSecond must be finite and positive"
 	)
 	assert(type(burst) == "number" and burst >= 1 and burst < math.huge, "Security.Burst must be finite and at least 1")
+	assert(type(cooldown) == "number" and cooldown >= 0 and cooldown < math.huge, "Security.Cooldown must be finite and non-negative")
+	assert(type(requestTimeout) == "number" and requestTimeout >= 0 and requestTimeout < math.huge, "Security.RequestTimeout must be finite and non-negative")
+	assert(type(globalRate) == "number" and globalRate >= 0 and globalRate < math.huge, "Security.GlobalRequestsPerSecond must be finite and non-negative")
+	assert(type(globalBurst) == "number" and globalBurst >= 0 and globalBurst < math.huge, "Security.GlobalBurst must be finite and non-negative")
+	assert((globalRate == 0 and globalBurst == 0) or (globalRate > 0 and globalBurst >= 1), "Security.GlobalRequestsPerSecond and GlobalBurst must both be enabled together")
+	assert(type(options.MaxRejectedRequests) == "number" and options.MaxRejectedRequests >= 0 and options.MaxRejectedRequests % 1 == 0, "Security.MaxRejectedRequests must be a non-negative integer")
+	assert(type(options.RejectedWindow) == "number" and options.RejectedWindow > 0 and options.RejectedWindow < math.huge, "Security.RejectedWindow must be finite and positive")
 	for name, value in limits do
 		assert(
 			type(value) == "number" and value >= 1 and value % 1 == 0,
@@ -239,6 +285,8 @@ function Security.CreateInboundMiddleware(config, serviceName, remoteName)
 		playerRemovingConnection = Players.PlayerRemoving:Connect(function(player)
 			buckets[player] = nil
 			activeRequests[player] = nil
+			cooldowns[player] = nil
+			rejectedRequests[player] = nil
 		end)
 	end
 
@@ -247,8 +295,36 @@ function Security.CreateInboundMiddleware(config, serviceName, remoteName)
 			return reject(options, player, serviceName, remoteName, "invalid_arguments")
 		end
 
-		if not allowRequest(player, serviceName .. "." .. remoteName, os.clock(), rate, burst) then
+		local now = os.clock()
+		local key = serviceName .. "." .. remoteName
+		if cooldown > 0 then
+			local playerCooldowns = cooldowns[player]
+			if not playerCooldowns then
+				playerCooldowns = {}
+				cooldowns[player] = playerCooldowns
+			end
+			local previous = playerCooldowns[key]
+			if previous and now - previous < cooldown then
+				return reject(options, player, serviceName, remoteName, "cooldown")
+			end
+		end
+
+		if not allowRequest(player, key, now, rate, burst) then
 			return reject(options, player, serviceName, remoteName, "rate_limited")
+		end
+		if globalRate > 0 and globalBurst > 0 then
+			local bucket = globalBuckets[key]
+			if not bucket then
+				bucket = { tokens = globalBurst, updatedAt = now }
+				globalBuckets[key] = bucket
+			end
+			local elapsed = math.max(0, now - bucket.updatedAt)
+			bucket.tokens = math.min(globalBurst, bucket.tokens + elapsed * globalRate)
+			bucket.updatedAt = now
+			if bucket.tokens < 1 then
+				return reject(options, player, serviceName, remoteName, "global_rate_limited")
+			end
+			bucket.tokens -= 1
 		end
 
 		local valid, reason = validateArguments(args, limits)
@@ -270,8 +346,18 @@ function Security.CreateInboundMiddleware(config, serviceName, remoteName)
 			if not ok or authorized ~= true then
 				return reject(options, player, serviceName, remoteName, "unauthorized")
 			end
+		elseif options.RequireAuthorization == true then
+			return reject(options, player, serviceName, remoteName, "authorization_policy_missing")
 		end
 
+		if cooldown > 0 then
+			local playerCooldowns = cooldowns[player]
+			if not playerCooldowns then
+				playerCooldowns = {}
+				cooldowns[player] = playerCooldowns
+			end
+			playerCooldowns[key] = now
+		end
 		return true
 	end
 end
