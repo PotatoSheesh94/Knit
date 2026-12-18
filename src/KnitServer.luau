@@ -170,6 +170,9 @@ local function SetServiceState(service: Service, state: string, err: any?)
 	local previous = serviceStates[service.Name]
 	local previousState = if previous then previous.State else nil
 	local errorMessage = if err ~= nil then tostring(err) else nil
+	if previous and previous.State == state and previous.Error == errorMessage then
+		return
+	end
 	serviceStates[service.Name] = {
 		State = state,
 		PreviousState = previousState,
