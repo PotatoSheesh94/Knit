@@ -183,6 +183,7 @@ Knit.Start({
             WarningThreshold = 5,
             ThrottleThreshold = 10,
             ThrottleDuration = 5,
+            ThrottleScope = "remote", -- Use "player" to throttle all remotes for that player.
             KickThreshold = 20,
             KickEnabled = false, -- Kicking is always opt-in.
         },
@@ -193,7 +194,7 @@ Knit.Start({
 }):catch(warn)
 ```
 
-Actions are reported once per player/remote endpoint and scoring window as each threshold is crossed. A temporary throttle applies to that endpoint, not every remote in the game. A throttle temporarily rejects requests while its timer is active. `KickThreshold` reports the kick-level event, but the player is only disconnected when `KickEnabled = true`; kicking is disabled by default. The optional `CountReasons` table replaces the defaults, for example `{ rate_limited = true, unauthorized = true }`. Keep thresholds conservative, monitor false positives, and avoid punitive policies for ordinary client mistakes.
+Actions are reported once per player/remote endpoint and scoring window as each threshold is crossed. A temporary throttle applies to that endpoint, not every remote in the game. A throttle temporarily rejects requests while its timer is active. `ThrottleScope` defaults to `"remote"`; set it to `"player"` to temporarily block every Knit remote for that player. `KickThreshold` reports the kick-level event, but the player is only disconnected when `KickEnabled = true`; kicking is disabled by default. The optional `CountReasons` table replaces the defaults, for example `{ rate_limited = true, unauthorized = true }`. Keep thresholds conservative, monitor false positives, and avoid punitive policies for ordinary client mistakes.
 
 ## Request timeouts
 
