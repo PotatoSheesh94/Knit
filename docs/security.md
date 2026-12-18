@@ -173,7 +173,7 @@ For expensive endpoints, configure a server-wide budget in addition to the per-p
 
 ## Abuse detection and escalation
 
-Repeated traffic pressure can be tracked across remotes for each player with `AbuseEscalation`. By default, only repeated rate-limit, global-budget, and concurrency-limit rejections contribute to the score. Invalid schemas, failed game validation, and authorization denials are intentionally excluded unless you explicitly add their reason keys to `CountReasons`.
+Repeated traffic pressure is tracked independently for each player and remote endpoint with `AbuseEscalation`. By default, only repeated rate-limit, global-budget, and concurrency-limit rejections contribute to that endpoint's score. Invalid schemas, failed game validation, and authorization denials are intentionally excluded unless you explicitly add their reason keys to `CountReasons`.
 
 ```lua
 Knit.Start({
@@ -193,7 +193,7 @@ Knit.Start({
 }):catch(warn)
 ```
 
-Actions are reported once per player and scoring window as each threshold is crossed. A throttle temporarily rejects requests while its timer is active. `KickThreshold` reports the kick-level event, but the player is only disconnected when `KickEnabled = true`; kicking is disabled by default. The optional `CountReasons` table replaces the defaults, for example `{ rate_limited = true, unauthorized = true }`. Keep thresholds conservative, monitor false positives, and avoid punitive policies for ordinary client mistakes.
+Actions are reported once per player/remote endpoint and scoring window as each threshold is crossed. A temporary throttle applies to that endpoint, not every remote in the game. A throttle temporarily rejects requests while its timer is active. `KickThreshold` reports the kick-level event, but the player is only disconnected when `KickEnabled = true`; kicking is disabled by default. The optional `CountReasons` table replaces the defaults, for example `{ rate_limited = true, unauthorized = true }`. Keep thresholds conservative, monitor false positives, and avoid punitive policies for ordinary client mistakes.
 
 ## Request timeouts
 
