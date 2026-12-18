@@ -463,7 +463,10 @@ end
 	@return RBXScriptConnection
 ]=]
 function KnitServer.TrackConnection(service: Service, connection: RBXScriptConnection, player: Player?)
-	assert(type(service) == "table" and services[service.Name] == service, "TrackConnection requires a registered Knit service")
+	assert(
+		type(service) == "table" and services[service.Name] == service,
+		"TrackConnection requires a registered Knit service"
+	)
 	assert(typeof(connection) == "RBXScriptConnection", "TrackConnection requires an RBXScriptConnection")
 	assert(player == nil or (typeof(player) == "Instance" and player:IsA("Player")), "Player must be a Player or nil")
 
@@ -498,7 +501,10 @@ end
 	connections owned by the service are disconnected.
 ]=]
 function KnitServer.CleanupConnections(service: Service, player: Player?)
-	assert(type(service) == "table" and services[service.Name] == service, "CleanupConnections requires a registered Knit service")
+	assert(
+		type(service) == "table" and services[service.Name] == service,
+		"CleanupConnections requires a registered Knit service"
+	)
 	assert(player == nil or (typeof(player) == "Instance" and player:IsA("Player")), "Player must be a Player or nil")
 
 	local record = trackedConnections[service]

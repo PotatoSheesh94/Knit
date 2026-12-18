@@ -205,7 +205,6 @@ local function validateArguments(args, limits)
 	return ok, reason
 end
 
-
 -- Validate values returned by a client-callable RemoteFunction. This is
 -- opt-in because applications may intentionally return custom Roblox values.
 function Security.ValidateResponse(config, player, serviceName, remoteName, results)
