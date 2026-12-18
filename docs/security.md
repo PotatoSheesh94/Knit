@@ -18,6 +18,8 @@ Unless disabled, each remote gets an independent per-player token bucket and bou
 | `MaxPayloadNodes` | 1,000 | Maximum values visited |
 | `MaxStringLength` | 16,384 bytes | Maximum individual string/key length |
 | `MaxTableEntries` | 200 | Maximum entries in one table |
+| `MaxConcurrentRequests` | 8 | Concurrent executions per player and remote method |
+| `SanitizeErrors` | `true` | Prevent remote method stack traces from being returned to clients |
 
 Malformed values, cyclic tables, non-finite numbers, unsupported runtime values, and requests over the limits are rejected before user middleware or service methods run. Rate-limit state is removed when a player leaves.
 
@@ -84,7 +86,7 @@ end
 
 A method without an `Authorize` callback is not automatically privileged; developers must define authorization for sensitive operations. Never accept a client-supplied user ID, price, balance, ownership flag, permission, or reward amount as authoritative. Derive the player from the `player` argument supplied by Knit and load authoritative values on the server.
 
-Per-method options support `RequestsPerSecond`, `Burst`, `Validate`, and `Authorize`. Global payload limits and `OnRejected` can also be overridden per service or per method.
+Per-method options support `RequestsPerSecond`, `Burst`, `MaxConcurrentRequests`, `Validate`, and `Authorize`. Global payload limits and `OnRejected` can also be overridden per service or per method. Remote method errors are logged on the server and return `nil` to the caller by default; set `SanitizeErrors = false` only when you explicitly accept the information-disclosure risk.
 
 ## Important limitations
 
