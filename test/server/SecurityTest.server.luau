@@ -54,6 +54,16 @@ local rateLimited = create({
 assert(rateLimited(player, table.pack("first")) == true)
 assert(rateLimited(player, table.pack("second")) == false)
 
+-- Concurrent method calls are bounded and slots are released.
+local guard = Security.CreateRequestGuard({
+	MaxConcurrentRequests = 1,
+}, "SecurityTest", "Concurrent")
+assert(guard(player) == true)
+assert(guard(player) == false)
+Security.ReleaseRequest(player, "SecurityTest", "Concurrent")
+assert(guard(player) == true)
+Security.ReleaseRequest(player, "SecurityTest", "Concurrent")
+
 -- Explicit opt-out is supported.
 assert(create(false, "SecurityTest", "Disabled") == nil)
 
