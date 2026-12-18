@@ -96,7 +96,13 @@ local function recordAbuse(options, player, serviceName, remoteName, reason, now
 		return
 	end
 
-	local state = abuseStates[player]
+	local playerStates = abuseStates[player]
+	if not playerStates then
+		playerStates = {}
+		abuseStates[player] = playerStates
+	end
+	local key = serviceName .. "." .. remoteName
+	local state = playerStates[key]
 	if not state or now - state.windowStart >= policy.Window then
 		state = {
 			score = 0,
@@ -106,7 +112,7 @@ local function recordAbuse(options, player, serviceName, remoteName, reason, now
 			throttled = false,
 			kicked = false,
 		}
-		abuseStates[player] = state
+		playerStates[key] = state
 	end
 	state.score += 1
 
@@ -669,7 +675,8 @@ function Security.CreateInboundMiddleware(config, serviceName, remoteName)
 
 	return function(player, args)
 		local escalation = options.AbuseEscalation
-		local abuseState = abuseStates[player]
+		local playerStates = abuseStates[player]
+		local abuseState = playerStates and playerStates[serviceName .. "." .. remoteName]
 		if escalation and abuseState and os.clock() < abuseState.throttleUntil then
 			return reject(options, player, serviceName, remoteName, "temporarily_throttled")
 		end
