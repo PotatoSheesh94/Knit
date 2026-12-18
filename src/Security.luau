@@ -146,14 +146,26 @@ local function normalizeAbuseEscalation(options)
 	end
 	local window = escalation.Window or 30
 	local duration = escalation.ThrottleDuration or 5
-	assert(type(window) == "number" and window > 0 and window < math.huge, "Security.AbuseEscalation.Window must be finite and positive")
+	assert(
+		type(window) == "number" and window > 0 and window < math.huge,
+		"Security.AbuseEscalation.Window must be finite and positive"
+	)
 	assert(
 		type(duration) == "number" and duration >= 0 and duration < math.huge,
 		"Security.AbuseEscalation.ThrottleDuration must be finite and non-negative"
 	)
-	assert(escalation.KickEnabled == nil or type(escalation.KickEnabled) == "boolean", "Security.AbuseEscalation.KickEnabled must be a boolean")
-	assert(escalation.CountReasons == nil or type(escalation.CountReasons) == "table", "Security.AbuseEscalation.CountReasons must be a table")
-	assert(escalation.KickMessage == nil or type(escalation.KickMessage) == "string", "Security.AbuseEscalation.KickMessage must be a string")
+	assert(
+		escalation.KickEnabled == nil or type(escalation.KickEnabled) == "boolean",
+		"Security.AbuseEscalation.KickEnabled must be a boolean"
+	)
+	assert(
+		escalation.CountReasons == nil or type(escalation.CountReasons) == "table",
+		"Security.AbuseEscalation.CountReasons must be a table"
+	)
+	assert(
+		escalation.KickMessage == nil or type(escalation.KickMessage) == "string",
+		"Security.AbuseEscalation.KickMessage must be a string"
+	)
 	options.AbuseEscalation = merge({
 		WarningThreshold = 0,
 		ThrottleThreshold = 0,
@@ -584,7 +596,10 @@ function Security.CreateInboundMiddleware(config, serviceName, remoteName)
 		"Security.OnRejected must be a function"
 	)
 	assert(options.OnAbuse == nil or type(options.OnAbuse) == "function", "Security.OnAbuse must be a function")
-	assert(options.OnEscalation == nil or type(options.OnEscalation) == "function", "Security.OnEscalation must be a function")
+	assert(
+		options.OnEscalation == nil or type(options.OnEscalation) == "function",
+		"Security.OnEscalation must be a function"
+	)
 	assert(options.OnTimeout == nil or type(options.OnTimeout) == "function", "Security.OnTimeout must be a function")
 	normalizeAbuseEscalation(options)
 
