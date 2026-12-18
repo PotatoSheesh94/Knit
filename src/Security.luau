@@ -158,7 +158,7 @@ local function allowRequest(player, key, now, rate, burst)
 	return true
 end
 
-function Security.CreateInboundMiddleware(config, serviceName, remoteName, isMethod)
+function Security.CreateInboundMiddleware(config, serviceName, remoteName)
 	if config == false then
 		return nil
 	end
@@ -168,7 +168,8 @@ function Security.CreateInboundMiddleware(config, serviceName, remoteName, isMet
 		return nil
 	end
 
-	local methodOptions = options.Methods and options.Methods[remoteName]
+	assert(type(options.Methods) == "table", "Security.Methods must be a table")
+	local methodOptions = options.Methods[remoteName]
 	if type(methodOptions) == "table" then
 		options = merge(options, methodOptions)
 	end
@@ -184,12 +185,9 @@ function Security.CreateInboundMiddleware(config, serviceName, remoteName, isMet
 
 	assert(type(rate) == "number" and rate > 0, "Security.RequestsPerSecond must be positive")
 	assert(type(burst) == "number" and burst >= 1, "Security.Burst must be at least 1")
-	assert(type(maxConcurrent) == "number" and maxConcurrent >= 1 and maxConcurrent % 1 == 0, "Security.MaxConcurrentRequests must be a positive integer")
 	for name, value in limits do
 		assert(type(value) == "number" and value >= 1 and value % 1 == 0, "Security." .. name .. " must be a positive integer")
 	end
-	assert(type(options.Methods) == "table", "Security.Methods must be a table")
-
 	if not playerRemovingConnection then
 		playerRemovingConnection = Players.PlayerRemoving:Connect(function(player)
 			buckets[player] = nil
