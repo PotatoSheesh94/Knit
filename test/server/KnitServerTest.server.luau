@@ -2,6 +2,7 @@ local Knit = require(game:GetService("ReplicatedStorage").Test.Knit)
 
 local initializationOrder = {}
 local lifecycleErrors = {}
+local serviceStateEvents = {}
 local DependencyService = Knit.CreateService({
 	Name = "DependencyService",
 })
@@ -201,6 +202,9 @@ Knit.Start({
 	OnServiceError = function(stage, serviceName, err)
 		table.insert(lifecycleErrors, stage .. ":" .. serviceName)
 	end,
+	OnServiceStateChanged = function(serviceName, state, previousState, _error)
+		table.insert(serviceStateEvents, serviceName .. ":" .. state .. ":" .. tostring(previousState))
+	end,
 	Middleware = {
 		Inbound = {
 			function(player, ...)
@@ -229,6 +233,19 @@ Knit.Start({
 		assert(table.find(lifecycleErrors, "KnitStartSkipped:DependentOnBrokenService") ~= nil, "Services with failed dependencies should skip KnitStart")
 		assert(not dependentInitRan, "Dependent service must not initialize after its dependency fails")
 		assert(table.find(lifecycleErrors, "KnitStart:BrokenStartService") ~= nil, "KnitStart errors should be isolated and reported")
+		assert(Knit.GetServiceState("MyService").State == "started", "Healthy services should expose the started state")
+		assert(Knit.GetServiceState("BrokenInitService").State == "failed", "KnitInit failures should expose failed state")
+		assert(Knit.GetServiceState("DependentOnBrokenService").State == "blocked", "Services with failed dependencies should expose blocked state")
+		assert(Knit.GetServiceState("BrokenStartService").State == "failed", "KnitStart failures should expose failed state")
+		assert(Knit.GetServiceStates().HealthyStartService.State == "started", "GetServiceStates should return a snapshot of all services")
+		assert(
+			table.find(serviceStateEvents, "BrokenInitService:failed:initializing") ~= nil,
+			"Service state callbacks should report failure transitions"
+		)
+		assert(
+			table.find(serviceStateEvents, "DependentOnBrokenService:blocked:initializing") ~= nil,
+			"Service state callbacks should report dependency blocking"
+		)
 			assert(not failedStartConnection.Connected, "Failed KnitStart should clean tracked service connections")
 			failedStartConnectionEvent:Destroy()
 		task.delay(1, function()
