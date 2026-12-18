@@ -16,7 +16,7 @@ Unless disabled, each remote gets an independent per-player token bucket and bou
 | `Burst` | 60 | Initial and maximum token balance |
 | `Cooldown` | 0 seconds | Optional minimum interval between accepted calls to a remote |
 | `GlobalRequestsPerSecond` / `GlobalBurst` | disabled | Optional server-wide token bucket per remote endpoint |
-| `MaxRejectedRequests` | 0 (disabled) | Optional rejected-request threshold per player/window for abuse telemetry |
+| `MaxRejectedRequests` | 0 (disabled) | Optional rejected-request threshold per player/remote/window for abuse telemetry |
 | `MaxPayloadDepth` | 12 | Maximum nested table depth |
 | `MaxPayloadNodes` | 1,000 | Maximum values visited |
 | `MaxStringLength` | 16,384 bytes | Maximum individual string/key length |
@@ -168,7 +168,7 @@ Security = {
 }
 ```
 
-For expensive endpoints, configure a server-wide budget in addition to the per-player budget. Set both `GlobalRequestsPerSecond` and `GlobalBurst` to positive values to enable it. Configure `MaxRejectedRequests` and `RejectedWindow` with `OnAbuse` to observe repeated rejected calls. Do not automatically punish based on a single malformed request; correlate telemetry and apply game-specific policy.
+For expensive endpoints, configure a server-wide budget in addition to the per-player budget. Set both `GlobalRequestsPerSecond` and `GlobalBurst` to positive values to enable it. Configure `MaxRejectedRequests` and `RejectedWindow` with `OnAbuse` to observe repeated rejected calls per player and remote endpoint. Do not automatically punish based on a single malformed request; correlate telemetry and apply game-specific policy.
 
 
 ## Abuse detection and escalation
