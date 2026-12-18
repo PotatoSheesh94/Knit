@@ -252,7 +252,7 @@ local escalationPlayer = {
 }
 local escalationPolicy = {
 	WarningThreshold = 1,
-	ThrottleThreshold = 2,
+	ThrottleThreshold = 0,
 	KickThreshold = 3,
 	Window = 30,
 	ThrottleDuration = 0,
@@ -272,7 +272,6 @@ assert(escalationMiddleware(escalationPlayer, table.pack("second")) == false)
 assert(escalationMiddleware(escalationPlayer, table.pack("third")) == false)
 assert(escalationMiddleware(escalationPlayer, table.pack("fourth")) == false)
 assert(table.find(escalationActions, "warning:1") ~= nil, "Warning threshold should be reported once")
-assert(table.find(escalationActions, "throttle:2") ~= nil, "Throttle threshold should be reported once")
 assert(table.find(escalationActions, "kick:3") ~= nil, "Kick threshold should be reported even when kicking is disabled")
 
 local schemaEscalationReported = false
@@ -289,6 +288,7 @@ assert(not schemaEscalationReported, "Ordinary schema mistakes must not trigger 
 
 local throttledPlayer = {}
 local throttleRejectionReason = nil
+local throttleEscalationAction = nil
 local throttlePolicy = {
 	ThrottleThreshold = 1,
 	ThrottleDuration = 30,
@@ -300,11 +300,15 @@ local throttleSource = create({
 	OnRejected = function(_, _, _, reason)
 		throttleRejectionReason = reason
 	end,
+	OnEscalation = function(_, _, _, action)
+		throttleEscalationAction = action
+	end,
 }, "SecurityEscalation", "ThrottleSource")
 assert(throttleSource(throttledPlayer, table.pack("first")) == true)
 assert(throttleSource(throttledPlayer, table.pack("second")) == false)
 assert(throttleSource(throttledPlayer, table.pack("third")) == false)
 assert(throttleRejectionReason == "temporarily_throttled", "Throttle threshold should block subsequent calls to the abusive remote")
+assert(throttleEscalationAction == "throttle", "Throttle threshold should emit an escalation event")
 Security._CleanupPlayer(throttledPlayer)
 
 local guardEscalations = {}
