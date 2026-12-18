@@ -36,10 +36,7 @@ local activeRequests = {}
 local playerRemovingConnection
 
 local function merge(base, override)
-	local result = {}
-	for key, value in base do
-		result[key] = value
-	end
+	local result = table.clone(base)
 	if type(override) == "table" then
 		for key, value in override do
 			result[key] = value
