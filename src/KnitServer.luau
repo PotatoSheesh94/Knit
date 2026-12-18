@@ -150,10 +150,10 @@ local started = false
 local startedComplete = false
 local onStartedComplete = Instance.new("BindableEvent")
 
-local function GetInboundMiddleware(service: Service, remoteName: string, middleware: ServerMiddleware?)
+local function GetSecurityOptions(service: Service)
 	local config = selectedOptions.Security
 	if service.Security == false then
-		config = false
+		return false
 	elseif type(service.Security) == "table" then
 		local merged = table.clone(if type(config) == "table" then config else {})
 		for key, value in service.Security do
@@ -169,8 +169,12 @@ local function GetInboundMiddleware(service: Service, remoteName: string, middle
 		end
 		config = merged
 	end
+	return config
+end
 
-	local securityMiddleware = KnitSecurity.CreateInboundMiddleware(config, service.Name, remoteName)
+local function GetInboundMiddleware(service: Service, remoteName: string, middleware: ServerMiddleware?, isMethod: boolean?)
+	local config = GetSecurityOptions(service)
+	local securityMiddleware = KnitSecurity.CreateInboundMiddleware(config, service.Name, remoteName, isMethod)
 	if not securityMiddleware then
 		return middleware
 	end
@@ -451,7 +455,21 @@ function KnitServer.Start(options: KnitOptions?)
 
 			for k, v in service.Client do
 				if type(v) == "function" then
-					service.KnitComm:WrapMethod(service.Client, k, GetInboundMiddleware(service, k, inbound), outbound)
+					local method = v
+					local securityOptions = GetSecurityOptions(service)
+					service.Client[k] = function(self, player, ...)
+						local results = table.pack(xpcall(method, debug.traceback, self, player, ...))
+						KnitSecurity.ReleaseRequest(player, service.Name, k)
+						if not results[1] then
+							if type(securityOptions) == "table" and securityOptions.SanitizeErrors == false then
+								error(results[2], 0)
+							end
+							warn("[KnitSecurity] Remote method failed: " .. service.Name .. "." .. k .. "\n" .. tostring(results[2]))
+							return nil
+						end
+						return table.unpack(results, 2, results.n)
+					end
+					service.KnitComm:WrapMethod(service.Client, k, GetInboundMiddleware(service, k, inbound, true), outbound)
 				elseif v == SIGNAL_MARKER then
 					service.Client[k] = service.KnitComm:CreateSignal(k, false, GetInboundMiddleware(service, k, inbound), outbound)
 				elseif v == UNRELIABLE_SIGNAL_MARKER then
