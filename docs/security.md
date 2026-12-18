@@ -95,5 +95,6 @@ Per-method options support `RequestsPerSecond`, `Burst`, `MaxConcurrentRequests`
 - The rate limit is per player and remote endpoint, not a global server-wide budget.
 - Payload checks bound table depth, node count, individual and aggregate string sizes, and entry counts; they are not a byte-exact measurement of Roblox's network serialization.
 - Middleware callbacks are synchronous. Do not perform DataStore calls or expensive work inside `Validate` or `Authorize`.
+- Knit does not forcibly cancel a running RemoteFunction handler. `MaxConcurrentRequests` bounds simultaneous work per player and method, but it is not a hard execution timeout. Apply timeouts to yieldable operations inside your service (for example, external requests or Promise chains) and make sure timed-out work cannot later commit stale state.
 - Knit cannot make an unsafe service implementation secure automatically. Re-check ownership, distance, cooldowns, currency, inventory, and game-specific rules inside server-side business logic immediately before changing state.
 - These controls reduce abuse; they do not replace Roblox platform security, server-side game validation, monitoring, or load testing.
