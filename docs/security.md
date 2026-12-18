@@ -103,7 +103,7 @@ Per-method options support `RequestsPerSecond`, `Burst`, `Cooldown`, `RequestTim
 - The default token bucket is per player and remote endpoint. An optional server-wide token bucket can be enabled per endpoint with `GlobalRequestsPerSecond` and `GlobalBurst`.
 - Payload checks bound table depth, node count, individual and aggregate string sizes, and entry counts; they are not a byte-exact measurement of Roblox's network serialization.
 - Middleware callbacks are synchronous. Do not perform DataStore calls or expensive work inside `Validate` or `Authorize`.
-- `RequestTimeout` bounds how long the remote caller waits, but Knit cannot forcibly cancel a running RemoteFunction handler. A timed-out handler continues in the background and retains its concurrency slot until it finishes. Use cooperative cancellation/deadlines for yieldable operations and make sure timed-out work cannot later commit stale state.
+- `RequestTimeout` bounds how long the remote caller waits, but Knit cannot forcibly cancel a running RemoteFunction handler. A timed-out handler continues in the background and retains its concurrency slot until it finishes. `Knit.GetRequestContext()` exposes `IsCancelled()` and `GetRemainingTime()` to let handlers cooperatively stop after yields; handlers must check the context and ensure timed-out work cannot later commit stale state.
 - Knit cannot make an unsafe service implementation secure automatically. Re-check ownership, distance, cooldowns, currency, inventory, and game-specific rules inside server-side business logic immediately before changing state.
 - These controls reduce abuse; they do not replace Roblox platform security, server-side game validation, monitoring, or load testing.
 
@@ -199,3 +199,25 @@ Knit.CleanupConnections(MyService)
 ```
 
 Register each connection that Knit should manage. Untracked connections remain the service's responsibility. Calling `CleanupConnections(service, player)` disconnects only that player's tracked connections; omitting the player disconnects all tracked connections for the service.
+
+
+### Cooperative cancellation in timed-out methods
+
+Knit cannot kill a running Luau coroutine safely. Instead, a method can retrieve its request context and check it after every yield or before committing state:
+
+```lua
+function ProfileService.Client:Refresh(player)
+    local context = Knit.GetRequestContext()
+
+    local result = self.Server:LoadRemoteProfile(player)
+    if context and context:IsCancelled() then
+        return nil
+    end
+
+    -- Do not commit results from a request whose caller timed out.
+    self.Server:ApplyProfile(player, result)
+    return result
+end
+```
+
+`GetRequestContext()` returns `nil` outside a client-callable service method. `GetRemainingTime()` returns the remaining seconds for a configured deadline, or `nil` when no request timeout is configured. Cancellation is cooperative: code must check the context after yielding and before side effects.

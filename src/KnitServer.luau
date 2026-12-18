@@ -450,6 +450,16 @@ end
 --[=[
 	Gets a table of all services.
 ]=]
+--[=[
+	Returns the cooperative cancellation context for the currently executing
+	client-callable service method, or nil when called outside a remote method.
+	Methods with RequestTimeout can check IsCancelled() after yielding and use
+	GetRemainingTime() to bound their own work.
+]=]
+function KnitServer.GetRequestContext()
+	return KnitSecurity.GetCurrentRequestContext()
+end
+
 function KnitServer.GetServices(): { [string]: Service }
 	assert(started, "Cannot call GetServices until Knit has been started")
 
@@ -699,18 +709,21 @@ function KnitServer.Start(options: KnitOptions?)
 						end
 
 						local packedArgs = table.pack(...)
+						local requestTimeout = if type(remoteSecurityOptions) == "table"
+							then remoteSecurityOptions.RequestTimeout or 0
+							else 0
+						local requestContext = KnitSecurity.CreateRequestContext(requestTimeout)
 						local function invoke()
+							local previousContext = KnitSecurity.SetCurrentRequestContext(requestContext)
 							local results = table.pack(
 								xpcall(method, debug.traceback, self, player, table.unpack(packedArgs, 1, packedArgs.n))
 							)
+							KnitSecurity.SetCurrentRequestContext(previousContext)
 							KnitSecurity.ReleaseRequest(player, service.Name, k)
 							return results
 						end
 
 						local results
-						local requestTimeout = if type(remoteSecurityOptions) == "table"
-							then remoteSecurityOptions.RequestTimeout or 0
-							else 0
 						if requestTimeout > 0 then
 							local completionEvent = Instance.new("BindableEvent")
 							local eventReference = completionEvent
@@ -738,6 +751,7 @@ function KnitServer.Start(options: KnitOptions?)
 							task.delay(requestTimeout, function()
 								if not workerFinished then
 									timedOut = true
+									requestContext:_Cancel()
 									if eventReference then
 										eventReference:Fire()
 										eventReference:Destroy()

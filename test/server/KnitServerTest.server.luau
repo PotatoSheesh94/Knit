@@ -48,6 +48,7 @@ local protectedSignalExecuted = false
 local slowActionStarted = 0
 local slowActionCompleted = false
 local slowActionTimeouts = 0
+local slowActionObservedCancellation = false
 local payloadProbeExecuted = false
 local spamProbeExecutions = 0
 local propertyRequestRejections = 0
@@ -125,7 +126,9 @@ function ProtectedService.Client:AdminAction(_player, _reason)
 end
 function ProtectedService.Client:SlowAction(_player)
 	slowActionStarted += 1
+	local context = Knit.GetRequestContext()
 	task.wait(0.2)
+	slowActionObservedCancellation = context ~= nil and context:IsCancelled()
 	slowActionCompleted = true
 	return "finished"
 end
@@ -228,6 +231,7 @@ Knit.Start({
 			assert(not protectedSignalExecuted, "Unauthorized direct RemoteEvent call must not execute")
 			assert(slowActionStarted == 1, "Timed-out request must remain concurrency-limited until work completes")
 			assert(slowActionCompleted, "A timed-out handler is not forcibly cancelled")
+			assert(slowActionObservedCancellation, "Timed-out handlers should observe cooperative cancellation")
 			assert(slowActionTimeouts == 1, "Request timeout telemetry should fire once")
 			assert(propertyRequestRejections == 1, "Unauthorized RemoteProperty requests must be rejected")
 			assert(unreliableSignalRejections == 1, "Unauthorized unreliable signals must be rejected")

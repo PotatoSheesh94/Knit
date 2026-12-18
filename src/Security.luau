@@ -254,6 +254,42 @@ function Security.ValidateResponse(config, player, serviceName, remoteName, resu
 	return true
 end
 
+local currentRequestContexts = {}
+
+function Security.CreateRequestContext(timeoutSeconds)
+	local deadline = if timeoutSeconds and timeoutSeconds > 0 then os.clock() + timeoutSeconds else nil
+	local cancelled = false
+	local context = {}
+
+	function context:IsCancelled()
+		return cancelled
+	end
+
+	function context:GetRemainingTime()
+		if not deadline then
+			return nil
+		end
+		return math.max(0, deadline - os.clock())
+	end
+
+	function context:_Cancel()
+		cancelled = true
+	end
+
+	return context
+end
+
+function Security.SetCurrentRequestContext(context)
+	local thread = coroutine.running()
+	local previous = currentRequestContexts[thread]
+	currentRequestContexts[thread] = context
+	return previous
+end
+
+function Security.GetCurrentRequestContext()
+	return currentRequestContexts[coroutine.running()]
+end
+
 local function allowRequest(player, key, now, rate, burst)
 	local playerBuckets = buckets[player]
 	if not playerBuckets then
