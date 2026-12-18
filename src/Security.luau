@@ -243,7 +243,6 @@ function Security.CreateRequestGuard(config, serviceName, remoteName)
 		options = merge(options, methodOptions)
 	end
 	local maxConcurrent = options.MaxConcurrentRequests
-	assert(type(maxConcurrent) == "number" and maxConcurrent >= 1 and maxConcurrent % 1 == 0, "Security.MaxConcurrentRequests must be a positive integer")
 
 	return function(player)
 		local playerRequests = activeRequests[player]
