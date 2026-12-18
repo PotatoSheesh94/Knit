@@ -833,7 +833,7 @@ function KnitServer.Start(options: KnitOptions?)
 						service.KnitComm:CreateSignal(k, false, GetInboundMiddleware(service, k, inbound), GetOutboundMiddleware(service, k, outbound))
 				elseif v == UNRELIABLE_SIGNAL_MARKER then
 					service.Client[k] =
-						service.KnitComm:CreateSignal(k, true, GetInboundMiddleware(service, k, inbound), outbound)
+						service.KnitComm:CreateSignal(k, true, GetInboundMiddleware(service, k, inbound), GetOutboundMiddleware(service, k, outbound))
 				elseif type(v) == "table" and v[1] == PROPERTY_MARKER then
 					service.Client[k] =
 						service.KnitComm:CreateProperty(k, v[2], GetInboundMiddleware(service, k, inbound), outbound)
