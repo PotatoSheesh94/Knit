@@ -205,6 +205,125 @@ local function validateArguments(args, limits)
 	return ok, reason
 end
 
+local function schemaTypeMatches(value, expectedType)
+	if expectedType == "integer" then
+		return type(value) == "number" and value % 1 == 0
+	end
+	if expectedType == "number" then
+		return type(value) == "number" and value == value and value > -math.huge and value < math.huge
+	end
+	if expectedType == "nil" then
+		return value == nil
+	end
+	return typeof(value) == expectedType
+end
+
+local function validateSchemaValue(value, descriptor, depth)
+	if depth > DEFAULTS.MaxPayloadDepth then
+		return false, "schema_depth_limit"
+	end
+	if type(descriptor) == "string" then
+		return schemaTypeMatches(value, descriptor), "schema_type_mismatch"
+	end
+	if type(descriptor) ~= "table" or type(descriptor.Type) ~= "string" then
+		return false, "invalid_schema"
+	end
+	if value == nil then
+		return descriptor.Optional == true, if descriptor.Optional == true then nil else "schema_required_value_missing"
+	end
+	if not schemaTypeMatches(value, descriptor.Type) then
+		return false, "schema_type_mismatch"
+	end
+
+	if type(value) == "number" then
+		if descriptor.Min ~= nil and value < descriptor.Min then
+			return false, "schema_number_below_minimum"
+		end
+		if descriptor.Max ~= nil and value > descriptor.Max then
+			return false, "schema_number_above_maximum"
+		end
+	end
+	if type(value) == "string" then
+		if descriptor.MinLength ~= nil and #value < descriptor.MinLength then
+			return false, "schema_string_too_short"
+		end
+		if descriptor.MaxLength ~= nil and #value > descriptor.MaxLength then
+			return false, "schema_string_too_long"
+		end
+	end
+	if type(value) == "table" then
+		local fields = descriptor.Fields
+		if fields ~= nil then
+			if type(fields) ~= "table" then
+				return false, "invalid_schema"
+			end
+			for key, fieldDescriptor in fields do
+				local valid, reason = validateSchemaValue(value[key], fieldDescriptor, depth + 1)
+				if not valid then
+					return false, reason
+				end
+			end
+			if descriptor.AllowUnknownFields ~= true then
+				for key in value do
+					if fields[key] == nil then
+						return false, "schema_unknown_field"
+					end
+				end
+			end
+		end
+		if descriptor.Element ~= nil then
+			local count = 0
+			for key, item in value do
+				if type(key) ~= "number" or key % 1 ~= 0 or key < 1 then
+					return false, "schema_array_key_invalid"
+				end
+				count += 1
+				local valid, reason = validateSchemaValue(item, descriptor.Element, depth + 1)
+				if not valid then
+					return false, reason
+				end
+			end
+			if descriptor.MinItems ~= nil and count < descriptor.MinItems then
+				return false, "schema_array_too_short"
+			end
+			if descriptor.MaxItems ~= nil and count > descriptor.MaxItems then
+				return false, "schema_array_too_large"
+			end
+		end
+	end
+	return true
+end
+
+local function validateSchema(args, schema)
+	if schema == nil then
+		return true
+	end
+	if type(schema) ~= "table" then
+		return false, "invalid_schema"
+	end
+	local expectedCount = #schema
+	for key in schema do
+		if type(key) ~= "number" or key % 1 ~= 0 or key < 1 or key > expectedCount then
+			return false, "invalid_schema"
+		end
+	end
+	local actualCount = args.n or #args
+	if actualCount > expectedCount then
+		return false, "schema_too_many_arguments"
+	end
+	for index = 1, expectedCount do
+		local descriptor = schema[index]
+		if descriptor == nil then
+			return false, "invalid_schema"
+		end
+		local valid, reason = validateSchemaValue(args[index], descriptor, 0)
+		if not valid then
+			return false, reason
+		end
+	end
+	return true
+end
+
 -- Validate values returned by a client-callable RemoteFunction. This is
 -- opt-in because applications may intentionally return custom Roblox values.
 function Security.ValidateResponse(config, player, serviceName, remoteName, results)
@@ -353,6 +472,7 @@ function Security.CreateInboundMiddleware(config, serviceName, remoteName)
 	end
 
 	assert(options.Validate == nil or type(options.Validate) == "function", "Security.Validate must be a function")
+	assert(options.Schema == nil or type(options.Schema) == "table", "Security.Schema must be an array of argument descriptors")
 	assert(options.Authorize == nil or type(options.Authorize) == "function", "Security.Authorize must be a function")
 	assert(
 		options.OnRejected == nil or type(options.OnRejected) == "function",
@@ -460,6 +580,11 @@ function Security.CreateInboundMiddleware(config, serviceName, remoteName)
 		local valid, reason = validateArguments(args, limits)
 		if not valid then
 			return reject(options, player, serviceName, remoteName, reason)
+		end
+
+		local schemaValid, schemaReason = validateSchema(args, options.Schema)
+		if not schemaValid then
+			return reject(options, player, serviceName, remoteName, schemaReason)
 		end
 
 		local validator = options.Validate
