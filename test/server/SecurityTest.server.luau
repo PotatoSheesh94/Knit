@@ -264,6 +264,7 @@ assert(table.find(escalationActions, "throttle:2") ~= nil, "Throttle threshold s
 assert(table.find(escalationActions, "kick:3") ~= nil, "Kick threshold should be reported even when kicking is disabled")
 
 local schemaEscalationReported = false
+local schemaEscalationPlayer = {}
 local schemaMistake = create({
 	Schema = { "number" },
 	AbuseEscalation = { WarningThreshold = 1 },
@@ -271,10 +272,11 @@ local schemaMistake = create({
 		schemaEscalationReported = true
 	end,
 }, "SecurityEscalation", "SchemaMistake")
-assert(schemaMistake(escalationPlayer, table.pack("not a number")) == false)
+assert(schemaMistake(schemaEscalationPlayer, table.pack("not a number")) == false)
 assert(not schemaEscalationReported, "Ordinary schema mistakes must not trigger abuse escalation")
 
 local guardEscalations = {}
+local guardEscalationPlayer = {}
 local escalationGuard = Security.CreateRequestGuard({
 	MaxConcurrentRequests = 1,
 	AbuseEscalation = {
@@ -284,10 +286,12 @@ local escalationGuard = Security.CreateRequestGuard({
 		table.insert(guardEscalations, action)
 	end,
 }, "SecurityEscalation", "Concurrency")
-assert(escalationGuard(escalationPlayer) == true)
-assert(escalationGuard(escalationPlayer) == false)
+assert(escalationGuard(guardEscalationPlayer) == true)
+assert(escalationGuard(guardEscalationPlayer) == false)
 assert(guardEscalations[1] == "warning", "Concurrency guard should share abuse escalation policy")
-Security.ReleaseRequest(escalationPlayer, "SecurityEscalation", "Concurrency")
+Security.ReleaseRequest(guardEscalationPlayer, "SecurityEscalation", "Concurrency")
 Security._CleanupPlayer(escalationPlayer)
+Security._CleanupPlayer(schemaEscalationPlayer)
+Security._CleanupPlayer(guardEscalationPlayer)
 
 print("[KnitSecurity] All security middleware tests passed.")
