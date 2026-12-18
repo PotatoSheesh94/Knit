@@ -67,6 +67,115 @@ Security.ReleaseRequest(player, "SecurityTest", "Concurrent")
 assert(guard(player) == true)
 Security.ReleaseRequest(player, "SecurityTest", "Concurrent")
 
+-- Bounded queues preserve FIFO order and reject overflow explicitly.
+local queuePlayer = {}
+local queueRejectedReason = nil
+local queueGuard = Security.CreateRequestGuard({
+	MaxConcurrentRequests = 1,
+	MaxQueuedRequests = 2,
+	QueueTimeout = 1,
+	OnRejected = function(_, _, _, reason)
+		queueRejectedReason = reason
+	end,
+}, "SecurityTest", "Queued")
+assert(queueGuard(queuePlayer) == true)
+local firstQueuedStarted = false
+local firstQueuedResult = nil
+task.spawn(function()
+	firstQueuedStarted = true
+	firstQueuedResult = queueGuard(queuePlayer)
+end)
+repeat
+	task.wait()
+until firstQueuedStarted
+task.wait()
+local secondQueuedStarted = false
+local secondQueuedResult = nil
+task.spawn(function()
+	secondQueuedStarted = true
+	secondQueuedResult = queueGuard(queuePlayer)
+end)
+repeat
+	task.wait()
+until secondQueuedStarted
+task.wait()
+local overflowGuard = Security.CreateRequestGuard({
+	MaxConcurrentRequests = 1,
+	MaxQueuedRequests = 2,
+	QueueTimeout = 1,
+	OnRejected = function(_, _, _, reason)
+		queueRejectedReason = reason
+	end,
+}, "SecurityTest", "Queued")
+assert(overflowGuard(queuePlayer) == false)
+assert(queueRejectedReason == "queue_full", "Requests beyond the bounded queue must be rejected")
+Security.ReleaseRequest(queuePlayer, "SecurityTest", "Queued")
+repeat
+	task.wait()
+until firstQueuedResult ~= nil
+assert(firstQueuedResult == true, "The first queued request should receive the released slot")
+Security.ReleaseRequest(queuePlayer, "SecurityTest", "Queued")
+repeat
+	task.wait()
+until secondQueuedResult ~= nil
+assert(secondQueuedResult == true, "The second queued request should receive the next slot in FIFO order")
+Security.ReleaseRequest(queuePlayer, "SecurityTest", "Queued")
+Security._CleanupPlayer(queuePlayer)
+
+-- Queued requests time out and do not consume concurrency slots.
+local timeoutPlayer = {}
+local timeoutReason = nil
+local timeoutGuard = Security.CreateRequestGuard({
+	MaxConcurrentRequests = 1,
+	MaxQueuedRequests = 1,
+	QueueTimeout = 0.05,
+	OnRejected = function(_, _, _, reason)
+		timeoutReason = reason
+	end,
+}, "SecurityTest", "QueueTimeout")
+assert(timeoutGuard(timeoutPlayer) == true)
+local timeoutQueuedStarted = false
+local timeoutQueuedResult = nil
+task.spawn(function()
+	timeoutQueuedStarted = true
+	timeoutQueuedResult = timeoutGuard(timeoutPlayer)
+end)
+repeat
+	task.wait()
+until timeoutQueuedStarted
+task.wait()
+repeat
+	task.wait()
+until timeoutQueuedResult ~= nil
+assert(timeoutQueuedResult == false)
+assert(timeoutReason == "queue_timeout", "Expired queue entries should be rejected with queue_timeout")
+Security.ReleaseRequest(timeoutPlayer, "SecurityTest", "QueueTimeout")
+Security._CleanupPlayer(timeoutPlayer)
+
+-- Player removal wakes queued requests without waiting for their timeout.
+local removedPlayer = {}
+local removedQueuedStarted = false
+local removedQueuedResult = nil
+local removedGuard = Security.CreateRequestGuard({
+	MaxConcurrentRequests = 1,
+	MaxQueuedRequests = 1,
+	QueueTimeout = 5,
+}, "SecurityTest", "QueuePlayerRemoval")
+assert(removedGuard(removedPlayer) == true)
+task.spawn(function()
+	removedQueuedStarted = true
+	removedQueuedResult = removedGuard(removedPlayer)
+end)
+repeat
+	task.wait()
+until removedQueuedStarted
+task.wait()
+Security._CleanupPlayer(removedPlayer)
+repeat
+	task.wait()
+until removedQueuedResult ~= nil
+assert(removedQueuedResult == false, "Player cleanup should cancel queued waiters")
+
 -- Response validation rejects oversized or policy-disallowed server results.
 local responseRejected = false
 local responsePolicy = {
