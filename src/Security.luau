@@ -175,7 +175,6 @@ function Security.CreateInboundMiddleware(config, serviceName, remoteName, isMet
 
 	local rate = options.RequestsPerSecond
 	local burst = options.Burst
-	local maxConcurrent = options.MaxConcurrentRequests
 	local limits = {
 		MaxPayloadDepth = options.MaxPayloadDepth,
 		MaxPayloadNodes = options.MaxPayloadNodes,
@@ -228,20 +227,34 @@ function Security.CreateInboundMiddleware(config, serviceName, remoteName, isMet
 			end
 		end
 
-		if isMethod then
-			local playerRequests = activeRequests[player]
-			if not playerRequests then
-				playerRequests = {}
-				activeRequests[player] = playerRequests
-			end
-			local key = serviceName .. "." .. remoteName
-			local active = playerRequests[key] or 0
-			if active >= maxConcurrent then
-				return reject(options, player, serviceName, remoteName, "concurrency_limit")
-			end
-			playerRequests[key] = active + 1
-		end
+		return true
+	end
+end
 
+function Security.CreateRequestGuard(config, serviceName, remoteName)
+	if config == false then
+		return nil
+	end
+	local options = merge(DEFAULTS, config)
+	local methodOptions = options.Methods and options.Methods[remoteName]
+	if type(methodOptions) == "table" then
+		options = merge(options, methodOptions)
+	end
+	local maxConcurrent = options.MaxConcurrentRequests
+	assert(type(maxConcurrent) == "number" and maxConcurrent >= 1 and maxConcurrent % 1 == 0, "Security.MaxConcurrentRequests must be a positive integer")
+
+	return function(player)
+		local playerRequests = activeRequests[player]
+		if not playerRequests then
+			playerRequests = {}
+			activeRequests[player] = playerRequests
+		end
+		local key = serviceName .. "." .. remoteName
+		local active = playerRequests[key] or 0
+		if active >= maxConcurrent then
+			return reject(options, player, serviceName, remoteName, "concurrency_limit")
+		end
+		playerRequests[key] = active + 1
 		return true
 	end
 end
