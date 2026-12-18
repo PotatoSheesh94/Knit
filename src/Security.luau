@@ -133,6 +133,10 @@ local function recordAbuse(options, player, serviceName, remoteName, reason, now
 	if policy.ThrottleThreshold > 0 and state.score >= policy.ThrottleThreshold and not state.throttled then
 		state.throttled = true
 		state.throttleUntil = now + policy.ThrottleDuration
+		if policy.ThrottleScope == "player" then
+			local playerStates = abuseStates[player]
+			playerStates.__PlayerThrottleUntil = math.max(playerStates.__PlayerThrottleUntil or 0, state.throttleUntil)
+		end
 		reportEscalation(options, player, serviceName, remoteName, "throttle", state, reason)
 	end
 	if policy.KickThreshold > 0 and state.score >= policy.KickThreshold and not state.kicked then
@@ -182,12 +186,17 @@ local function normalizeAbuseEscalation(options)
 		escalation.KickMessage == nil or type(escalation.KickMessage) == "string",
 		"Security.AbuseEscalation.KickMessage must be a string"
 	)
+	assert(
+		escalation.ThrottleScope == nil or escalation.ThrottleScope == "remote" or escalation.ThrottleScope == "player",
+		"Security.AbuseEscalation.ThrottleScope must be 'remote' or 'player'"
+	)
 	options.AbuseEscalation = merge({
 		WarningThreshold = 0,
 		ThrottleThreshold = 0,
 		KickThreshold = 0,
 		Window = 30,
 		ThrottleDuration = 5,
+		ThrottleScope = "remote",
 		KickEnabled = false,
 		KickMessage = "Disconnected for repeated remote abuse.",
 		CountReasons = DEFAULT_ABUSE_REASONS,
@@ -693,7 +702,9 @@ function Security.CreateInboundMiddleware(config, serviceName, remoteName)
 		local escalation = options.AbuseEscalation
 		local playerStates = abuseStates[player]
 		local abuseState = playerStates and playerStates[serviceName .. "." .. remoteName]
-		if escalation and abuseState and os.clock() < abuseState.throttleUntil then
+		local now = os.clock()
+		local playerThrottleUntil = playerStates and playerStates.__PlayerThrottleUntil or 0
+		if (abuseState and now < abuseState.throttleUntil) or now < playerThrottleUntil then
 			return reject(options, player, serviceName, remoteName, "temporarily_throttled")
 		end
 
