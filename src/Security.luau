@@ -23,6 +23,8 @@ local DEFAULTS = {
 	MaxPayloadBytes = 65536,
 	MaxTableEntries = 200,
 	MaxConcurrentRequests = 8,
+	MaxQueuedRequests = 0,
+	QueueTimeout = 5,
 	SanitizeErrors = true,
 	RequireAuthorization = false,
 	-- Per-remote policy:
@@ -43,6 +45,7 @@ local DEFAULTS = {
 local buckets = {}
 local globalBuckets = {}
 local activeRequests = {}
+local requestQueues = {}
 local cooldowns = {}
 local rejectedRequests = {}
 local abuseStates = {}
@@ -51,6 +54,19 @@ local playerRemovingConnection
 local function cleanupPlayer(player)
 	buckets[player] = nil
 	activeRequests[player] = nil
+	local playerQueues = requestQueues[player]
+	if playerQueues then
+		for _, queue in playerQueues do
+			for index = queue.head, queue.tail do
+				local waiter = queue.items[index]
+				if waiter and waiter.status == "queued" then
+					waiter.status = "cancelled"
+					waiter.event:Fire()
+				end
+			end
+		end
+	end
+	requestQueues[player] = nil
 	cooldowns[player] = nil
 	rejectedRequests[player] = nil
 	abuseStates[player] = nil
@@ -74,6 +90,7 @@ local DEFAULT_ABUSE_REASONS = {
 	rate_limited = true,
 	global_rate_limited = true,
 	concurrency_limit = true,
+	queue_full = true,
 }
 
 local function reportEscalation(options, player, serviceName, remoteName, action, state, reason)
@@ -800,9 +817,19 @@ function Security.CreateRequestGuard(config, serviceName, remoteName)
 	end
 	normalizeAbuseEscalation(options)
 	local maxConcurrent = options.MaxConcurrentRequests
+	local maxQueued = options.MaxQueuedRequests
+	local queueTimeout = options.QueueTimeout
 	assert(
 		type(maxConcurrent) == "number" and maxConcurrent >= 1 and maxConcurrent % 1 == 0,
 		"Security.MaxConcurrentRequests must be a positive integer"
+	)
+	assert(
+		type(maxQueued) == "number" and maxQueued >= 0 and maxQueued % 1 == 0,
+		"Security.MaxQueuedRequests must be a non-negative integer"
+	)
+	assert(
+		type(queueTimeout) == "number" and queueTimeout > 0 and queueTimeout < math.huge,
+		"Security.QueueTimeout must be finite and positive"
 	)
 
 	return function(player)
@@ -813,9 +840,56 @@ function Security.CreateRequestGuard(config, serviceName, remoteName)
 		end
 		local key = serviceName .. "." .. remoteName
 		local active = playerRequests[key] or 0
-		if active >= maxConcurrent then
-			return reject(options, player, serviceName, remoteName, "concurrency_limit")
+		local playerQueues = requestQueues[player]
+		local queue = playerQueues and playerQueues[key]
+		if active >= maxConcurrent or (queue ~= nil and queue.count > 0) then
+			if maxQueued == 0 then
+				return reject(options, player, serviceName, remoteName, "concurrency_limit")
+			end
+			if not playerQueues then
+				playerQueues = {}
+				requestQueues[player] = playerQueues
+			end
+			if not queue then
+				queue = { items = {}, head = 1, tail = 0, count = 0 }
+				playerQueues[key] = queue
+			end
+			if queue.count >= maxQueued then
+				return reject(options, player, serviceName, remoteName, "queue_full")
+			end
+
+			local waiter = {
+				event = Instance.new("BindableEvent"),
+				status = "queued",
+			}
+			queue.tail += 1
+			queue.items[queue.tail] = waiter
+			queue.count += 1
+
+			task.delay(queueTimeout, function()
+				if waiter.status == "queued" then
+					waiter.status = "timed_out"
+					queue.count -= 1
+					waiter.event:Fire()
+					if queue.count == 0 and playerQueues[key] == queue then
+						queue.items = {}
+						queue.head = 1
+						queue.tail = 0
+						playerQueues[key] = nil
+					end
+				end
+			end)
+
+			waiter.event.Event:Wait()
+			waiter.event:Destroy()
+			if waiter.status == "granted" then
+				return true
+			elseif waiter.status == "cancelled" then
+				return false
+			end
+			return reject(options, player, serviceName, remoteName, "queue_timeout")
 		end
+
 		playerRequests[key] = active + 1
 		return true
 	end
@@ -827,6 +901,25 @@ function Security.ReleaseRequest(player, serviceName, remoteName)
 		return
 	end
 	local key = serviceName .. "." .. remoteName
+	local playerQueues = requestQueues[player]
+	local queue = playerQueues and playerQueues[key]
+	if queue then
+		while queue.head <= queue.tail do
+			local waiter = queue.items[queue.head]
+			queue.items[queue.head] = nil
+			queue.head += 1
+			if waiter and waiter.status == "queued" then
+				waiter.status = "granted"
+				queue.count -= 1
+				waiter.event:Fire()
+				return
+			end
+		end
+		if queue.count == 0 then
+			playerQueues[key] = nil
+		end
+	end
+
 	local active = playerRequests[key]
 	if active then
 		if active <= 1 then
