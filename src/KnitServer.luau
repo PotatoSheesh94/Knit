@@ -688,27 +688,38 @@ function KnitServer.Start(options: KnitOptions?)
 			end
 		end
 
-		-- Initialize in dependency order. A failing service is reported but does
-		-- not prevent unrelated services from initializing.
+		-- Initialize independent services concurrently while respecting declared
+		-- dependencies. Each failure is reported without rejecting other hooks.
+		local initPromises = {}
+		local allInitPromises = {}
 		for _, service in serviceOrder do
-			if type(service.KnitInit) == "function" then
-				debug.setmemorycategory(service.Name)
-				local ok, err = xpcall(function()
-					service:KnitInit()
-				end, debug.traceback)
-				if not ok then
-					ReportServiceError("KnitInit", service, err)
-				end
+			local dependencyPromises = {}
+			for _, dependencyName in service.Dependencies or {} do
+				table.insert(dependencyPromises, initPromises[dependencyName])
 			end
+
+			local initPromise = Promise.all(dependencyPromises):andThen(function()
+				if type(service.KnitInit) == "function" then
+					debug.setmemorycategory(service.Name)
+					local ok, err = xpcall(function()
+						service:KnitInit()
+					end, debug.traceback)
+					if not ok then
+						ReportServiceError("KnitInit", service, err)
+					end
+				end
+			end)
+			initPromises[service.Name] = initPromise
+			table.insert(allInitPromises, initPromise)
 		end
 
-		resolve()
+		resolve(Promise.all(allInitPromises))
 	end):andThen(function()
-		-- Start hooks are isolated so one service cannot prevent other services
-		-- from receiving their KnitStart callback.
-		task.spawn(function()
-			for _, service in serviceOrder do
-				if type(service.KnitStart) == "function" then
+		-- Run start hooks independently so yielding or failing in one service
+		-- cannot block unrelated services.
+		for _, service in serviceOrder do
+			if type(service.KnitStart) == "function" then
+				task.spawn(function()
 					debug.setmemorycategory(service.Name)
 					local ok, err = xpcall(function()
 						service:KnitStart()
@@ -716,9 +727,9 @@ function KnitServer.Start(options: KnitOptions?)
 					if not ok then
 						ReportServiceError("KnitStart", service, err)
 					end
-				end
+				end)
 			end
-		end)
+		end
 
 		startedComplete = true
 		onStartedComplete:Fire()

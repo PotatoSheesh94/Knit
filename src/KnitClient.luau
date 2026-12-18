@@ -425,24 +425,37 @@ function KnitClient.Start(options: KnitOptions?)
 	table.freeze(controllers)
 
 	return Promise.new(function(resolve)
-		-- Initialize in dependency order and isolate each controller's failure.
+		-- Initialize independent controllers concurrently while respecting
+		-- dependencies. A failure is reported without blocking unrelated hooks.
+		local initPromises = {}
+		local allInitPromises = {}
 		for _, controller in controllerOrder do
-			if type(controller.KnitInit) == "function" then
-				debug.setmemorycategory(controller.Name)
-				local ok, err = xpcall(function()
-					controller:KnitInit()
-				end, debug.traceback)
-				if not ok then
-					ReportControllerError("KnitInit", controller, err)
-				end
+			local dependencyPromises = {}
+			for _, dependencyName in controller.Dependencies or {} do
+				table.insert(dependencyPromises, initPromises[dependencyName])
 			end
+
+			local initPromise = Promise.all(dependencyPromises):andThen(function()
+				if type(controller.KnitInit) == "function" then
+					debug.setmemorycategory(controller.Name)
+					local ok, err = xpcall(function()
+						controller:KnitInit()
+					end, debug.traceback)
+					if not ok then
+						ReportControllerError("KnitInit", controller, err)
+					end
+				end
+			end)
+			initPromises[controller.Name] = initPromise
+			table.insert(allInitPromises, initPromise)
 		end
-		resolve()
+		resolve(Promise.all(allInitPromises))
 	end):andThen(function()
-		-- Isolate start hooks so one controller cannot block unrelated controllers.
-		task.spawn(function()
-			for _, controller in controllerOrder do
-				if type(controller.KnitStart) == "function" then
+		-- Run start hooks independently so yielding or failing in one controller
+		-- cannot block unrelated controllers.
+		for _, controller in controllerOrder do
+			if type(controller.KnitStart) == "function" then
+				task.spawn(function()
 					debug.setmemorycategory(controller.Name)
 					local ok, err = xpcall(function()
 						controller:KnitStart()
@@ -450,9 +463,9 @@ function KnitClient.Start(options: KnitOptions?)
 					if not ok then
 						ReportControllerError("KnitStart", controller, err)
 					end
-				end
+				end)
 			end
-		end)
+		end
 
 		startedComplete = true
 		onStartedComplete:Fire()
