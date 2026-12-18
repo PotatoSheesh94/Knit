@@ -15,7 +15,9 @@ assert(create({}, "SecurityTest", "Valid")(player, table.pack("hello", 42, { ena
 assert(create({ MaxStringLength = 8 }, "SecurityTest", "LongString")(player, table.pack(string.rep("x", 9))) == false)
 assert(create({ MaxPayloadBytes = 8 }, "SecurityTest", "PayloadBytes")(player, table.pack("12345", "67890")) == false)
 assert(create({ MaxPayloadDepth = 2 }, "SecurityTest", "Deep")(player, table.pack({ { { value = true } } })) == false)
-assert(create({ MaxTableEntries = 2 }, "SecurityTest", "ManyEntries")(player, table.pack({ a = 1, b = 2, c = 3 })) == false)
+assert(
+	create({ MaxTableEntries = 2 }, "SecurityTest", "ManyEntries")(player, table.pack({ a = 1, b = 2, c = 3 })) == false
+)
 
 -- Cyclic and non-finite payloads are rejected.
 local cyclic = {}
