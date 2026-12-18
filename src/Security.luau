@@ -185,9 +185,14 @@ function Security.CreateInboundMiddleware(config, serviceName, remoteName)
 
 	assert(type(options.Methods) == "table", "Security.Methods must be a table")
 	local methodOptions = options.Methods[remoteName]
+	assert(methodOptions == nil or type(methodOptions) == "table", "Security.Methods." .. remoteName .. " must be a table")
 	if type(methodOptions) == "table" then
 		options = merge(options, methodOptions)
 	end
+
+	assert(options.Validate == nil or type(options.Validate) == "function", "Security.Validate must be a function")
+	assert(options.Authorize == nil or type(options.Authorize) == "function", "Security.Authorize must be a function")
+	assert(options.OnRejected == nil or type(options.OnRejected) == "function", "Security.OnRejected must be a function")
 
 	local rate = options.RequestsPerSecond
 	local burst = options.Burst
@@ -199,8 +204,8 @@ function Security.CreateInboundMiddleware(config, serviceName, remoteName)
 		MaxTableEntries = options.MaxTableEntries,
 	}
 
-	assert(type(rate) == "number" and rate > 0, "Security.RequestsPerSecond must be positive")
-	assert(type(burst) == "number" and burst >= 1, "Security.Burst must be at least 1")
+	assert(type(rate) == "number" and rate > 0 and rate < math.huge, "Security.RequestsPerSecond must be finite and positive")
+	assert(type(burst) == "number" and burst >= 1 and burst < math.huge, "Security.Burst must be finite and at least 1")
 	for name, value in limits do
 		assert(
 			type(value) == "number" and value >= 1 and value % 1 == 0,
@@ -258,6 +263,7 @@ function Security.CreateRequestGuard(config, serviceName, remoteName)
 	end
 	assert(type(options.Methods) == "table", "Security.Methods must be a table")
 	local methodOptions = options.Methods[remoteName]
+	assert(methodOptions == nil or type(methodOptions) == "table", "Security.Methods." .. remoteName .. " must be a table")
 	if type(methodOptions) == "table" then
 		options = merge(options, methodOptions)
 	end
