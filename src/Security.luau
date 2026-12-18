@@ -14,6 +14,7 @@ local DEFAULTS = {
 	MaxPayloadDepth = 12,
 	MaxPayloadNodes = 1000,
 	MaxStringLength = 16384,
+	MaxPayloadBytes = 65536,
 	MaxTableEntries = 200,
 	MaxConcurrentRequests = 8,
 	SanitizeErrors = true,
@@ -58,6 +59,14 @@ local function reject(options, player, serviceName, remoteName, reason)
 	return false
 end
 
+local ROBLOX_VALUE_TYPES = {
+	Vector2 = true, Vector3 = true, Vector2int16 = true, Vector3int16 = true,
+	CFrame = true, Color3 = true, BrickColor = true, UDim = true, UDim2 = true,
+	Rect = true, Ray = true, Region3 = true, Region3int16 = true, NumberRange = true,
+	NumberSequence = true, ColorSequence = true, PhysicalProperties = true,
+	EnumItem = true, DateTime = true, Font = true, Axes = true, Faces = true,
+}
+
 local function validateValue(value, limits, state, depth)
 	state.nodes += 1
 	if state.nodes > limits.MaxPayloadNodes then
@@ -78,20 +87,13 @@ local function validateValue(value, limits, state, depth)
 			return false, "string_too_large"
 		end
 		state.bytes += #value
-		return state.bytes <= limits.MaxStringLength * 4, "payload_too_large"
+		return state.bytes <= limits.MaxPayloadBytes, "payload_too_large"
 	elseif valueType == "Instance" then
 		return true
 	elseif valueType ~= "table" then
 		-- Roblox datatypes (Vector3, CFrame, Color3, EnumItem, etc.) are
 		-- accepted; executable/runtime values are rejected.
-		local allowedTypes = {
-			Vector2 = true, Vector3 = true, Vector2int16 = true, Vector3int16 = true,
-			CFrame = true, Color3 = true, BrickColor = true, UDim = true, UDim2 = true,
-			Rect = true, Ray = true, Region3 = true, Region3int16 = true, NumberRange = true,
-			NumberSequence = true, ColorSequence = true, PhysicalProperties = true,
-			EnumItem = true, DateTime = true, Font = true, Axes = true, Faces = true,
-		}
-		return allowedTypes[valueType] == true, "unsupported_value_type"
+		return ROBLOX_VALUE_TYPES[valueType] == true, "unsupported_value_type"
 	end
 
 	if state.seen[value] then
@@ -117,7 +119,7 @@ local function validateValue(value, limits, state, depth)
 				return false, "table_key_too_large"
 			end
 			state.bytes += #key
-			if state.bytes > limits.MaxStringLength * 4 then
+			if state.bytes > limits.MaxPayloadBytes then
 				state.seen[value] = nil
 				return false, "payload_too_large"
 			end
@@ -190,13 +192,17 @@ function Security.CreateInboundMiddleware(config, serviceName, remoteName)
 		MaxPayloadDepth = options.MaxPayloadDepth,
 		MaxPayloadNodes = options.MaxPayloadNodes,
 		MaxStringLength = options.MaxStringLength,
+		MaxPayloadBytes = options.MaxPayloadBytes,
 		MaxTableEntries = options.MaxTableEntries,
 	}
 
 	assert(type(rate) == "number" and rate > 0, "Security.RequestsPerSecond must be positive")
 	assert(type(burst) == "number" and burst >= 1, "Security.Burst must be at least 1")
 	for name, value in limits do
-		assert(type(value) == "number" and value >= 1 and value % 1 == 0, "Security." .. name .. " must be a positive integer")
+		assert(
+			type(value) == "number" and value >= 1 and value % 1 == 0,
+			"Security." .. name .. " must be a positive integer"
+		)
 	end
 	if not playerRemovingConnection then
 		playerRemovingConnection = Players.PlayerRemoving:Connect(function(player)
@@ -253,7 +259,10 @@ function Security.CreateRequestGuard(config, serviceName, remoteName)
 		options = merge(options, methodOptions)
 	end
 	local maxConcurrent = options.MaxConcurrentRequests
-	assert(type(maxConcurrent) == "number" and maxConcurrent >= 1 and maxConcurrent % 1 == 0, "Security.MaxConcurrentRequests must be a positive integer")
+	assert(
+		type(maxConcurrent) == "number" and maxConcurrent >= 1 and maxConcurrent % 1 == 0,
+		"Security.MaxConcurrentRequests must be a positive integer"
+	)
 
 	return function(player)
 		local playerRequests = activeRequests[player]
