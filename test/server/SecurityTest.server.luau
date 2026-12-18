@@ -193,4 +193,38 @@ assert(abuseCallbacks == 2, "Player removal must clear rejection counters")
 
 
 
+
+-- Declarative schemas validate positional types, bounds, nested fields, and exact arity.
+local schemaGuard = create({
+	Schema = {
+		"string",
+		{ Type = "integer", Min = 1, Max = 10 },
+		{
+			Type = "table",
+			Fields = {
+				ItemId = { Type = "string", MinLength = 1, MaxLength = 32 },
+				Quantity = { Type = "integer", Min = 1, Max = 5 },
+				Note = { Type = "string", Optional = true, MaxLength = 64 },
+			},
+		},
+	},
+}, "SecurityTest", "Schema")
+assert(schemaGuard(player, table.pack("purchase", 3, { ItemId = "potion", Quantity = 2 })) == true)
+assert(schemaGuard(player, table.pack("purchase", 3, { ItemId = "potion", Quantity = 2, Extra = true })) == false)
+assert(schemaGuard(player, table.pack("purchase", "three", { ItemId = "potion", Quantity = 2 })) == false)
+assert(schemaGuard(player, table.pack("purchase", 11, { ItemId = "potion", Quantity = 2 })) == false)
+assert(schemaGuard(player, table.pack("purchase", 3, { ItemId = "potion", Quantity = 0 })) == false)
+assert(schemaGuard(player, table.pack("purchase", 3)) == false)
+assert(schemaGuard(player, table.pack("purchase", 3, { ItemId = "potion", Quantity = 2 }, "unexpected")) == false)
+
+local optionalSchema = create({
+	Schema = {
+		"string",
+		{ Type = "string", Optional = true, MaxLength = 8 },
+	},
+}, "SecurityTest", "OptionalSchema")
+assert(optionalSchema(player, table.pack("hello")) == true)
+assert(optionalSchema(player, table.pack("hello", "world")) == true)
+assert(optionalSchema(player, table.pack("hello", "too-long-value")) == false)
+
 print("[KnitSecurity] All security middleware tests passed.")
