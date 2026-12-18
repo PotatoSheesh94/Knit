@@ -15,6 +15,8 @@ local DEFAULTS = {
 	MaxPayloadNodes = 1000,
 	MaxStringLength = 16384,
 	MaxTableEntries = 200,
+	MaxConcurrentRequests = 8,
+	SanitizeErrors = true,
 	-- Per-remote policy:
 	-- Methods = {
 	--   Purchase = {
@@ -29,6 +31,7 @@ local DEFAULTS = {
 }
 
 local buckets = {}
+local activeRequests = {}
 local playerRemovingConnection
 
 local function merge(base, override)
@@ -155,7 +158,7 @@ local function allowRequest(player, key, now, rate, burst)
 	return true
 end
 
-function Security.CreateInboundMiddleware(config, serviceName, remoteName)
+function Security.CreateInboundMiddleware(config, serviceName, remoteName, isMethod)
 	if config == false then
 		return nil
 	end
@@ -172,6 +175,7 @@ function Security.CreateInboundMiddleware(config, serviceName, remoteName)
 
 	local rate = options.RequestsPerSecond
 	local burst = options.Burst
+	local maxConcurrent = options.MaxConcurrentRequests
 	local limits = {
 		MaxPayloadDepth = options.MaxPayloadDepth,
 		MaxPayloadNodes = options.MaxPayloadNodes,
@@ -181,6 +185,7 @@ function Security.CreateInboundMiddleware(config, serviceName, remoteName)
 
 	assert(type(rate) == "number" and rate > 0, "Security.RequestsPerSecond must be positive")
 	assert(type(burst) == "number" and burst >= 1, "Security.Burst must be at least 1")
+	assert(type(maxConcurrent) == "number" and maxConcurrent >= 1 and maxConcurrent % 1 == 0, "Security.MaxConcurrentRequests must be a positive integer")
 	for name, value in limits do
 		assert(type(value) == "number" and value >= 1 and value % 1 == 0, "Security." .. name .. " must be a positive integer")
 	end
@@ -189,6 +194,7 @@ function Security.CreateInboundMiddleware(config, serviceName, remoteName)
 	if not playerRemovingConnection then
 		playerRemovingConnection = Players.PlayerRemoving:Connect(function(player)
 			buckets[player] = nil
+			activeRequests[player] = nil
 		end)
 	end
 
@@ -222,7 +228,37 @@ function Security.CreateInboundMiddleware(config, serviceName, remoteName)
 			end
 		end
 
+		if isMethod then
+			local playerRequests = activeRequests[player]
+			if not playerRequests then
+				playerRequests = {}
+				activeRequests[player] = playerRequests
+			end
+			local key = serviceName .. "." .. remoteName
+			local active = playerRequests[key] or 0
+			if active >= maxConcurrent then
+				return reject(options, player, serviceName, remoteName, "concurrency_limit")
+			end
+			playerRequests[key] = active + 1
+		end
+
 		return true
+	end
+end
+
+function Security.ReleaseRequest(player, serviceName, remoteName)
+	local playerRequests = activeRequests[player]
+	if not playerRequests then
+		return
+	end
+	local key = serviceName .. "." .. remoteName
+	local active = playerRequests[key]
+	if active then
+		if active <= 1 then
+			playerRequests[key] = nil
+		else
+			playerRequests[key] = active - 1
+		end
 	end
 end
 
