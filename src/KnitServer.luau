@@ -29,6 +29,7 @@ type ServerMiddleware = { ServerMiddlewareFn }
 	.Name string
 	.Client table?
 	.Middleware Middleware?
+	.Security table?
 	.[any] any
 	@within KnitServer
 	Used to define a service when creating it in `CreateService`.
@@ -74,6 +75,7 @@ type ServiceClient = {
 --[=[
 	@interface KnitOptions
 	.Middleware Middleware?
+	.Security table?
 	@within KnitServer
 
 	- Middleware will apply to all services _except_ ones that define
@@ -81,7 +83,7 @@ type ServiceClient = {
 ]=]
 type KnitOptions = {
 	Middleware: Middleware?,
-	Security: any,
+	Security: any?,
 }
 
 local defaultOptions: KnitOptions = {
