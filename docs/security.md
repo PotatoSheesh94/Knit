@@ -173,3 +173,29 @@ Security = {
 ```
 
 Response validation is opt-in and currently applies to RemoteFunction return values. It is not automatic secret detection or redaction: the service author must define what is safe to disclose. RemoteSignals and RemoteProperties should still only publish data intended for their recipients.
+
+
+## Tracked service connections
+
+Knit cannot discover arbitrary connections created by game code. Services can opt in to managed cleanup by registering connections with `Knit.TrackConnection`. Player-scoped connections are disconnected automatically when that player leaves; service-wide connections can be explicitly disconnected with `Knit.CleanupConnections` or are disconnected during server shutdown.
+
+```lua
+local Players = game:GetService("Players")
+
+function MyService:KnitStart()
+    local connection = Players.PlayerAdded:Connect(function(player)
+        local characterConnection = player.CharacterAdded:Connect(function(character)
+            print(player.Name, "spawned", character)
+        end)
+
+        Knit.TrackConnection(self, characterConnection, player)
+    end)
+
+    Knit.TrackConnection(self, connection)
+end
+
+-- Optional manual teardown:
+Knit.CleanupConnections(MyService)
+```
+
+Register each connection that Knit should manage. Untracked connections remain the service's responsibility. Calling `CleanupConnections(service, player)` disconnects only that player's tracked connections; omitting the player disconnects all tracked connections for the service.

@@ -147,6 +147,8 @@ getmetatable(PROPERTY_MARKER).__tostring = function()
 	return "PROPERTY_MARKER"
 end
 
+local Players = game:GetService("Players")
+
 local knitRepServiceFolder = Instance.new("Folder")
 knitRepServiceFolder.Name = "Services"
 
@@ -209,6 +211,50 @@ local function GetInboundMiddleware(service: Service, remoteName: string, middle
 		table.insert(combined, middlewareFunction)
 	end
 	return combined
+end
+
+local trackedConnections = {}
+local playerRemovingConnection = nil
+local closeConnectionRegistered = false
+
+local function disconnectList(connections)
+	for _, connection in connections do
+		if connection.Connected then
+			connection:Disconnect()
+		end
+	end
+	table.clear(connections)
+end
+
+local function cleanupPlayerConnections(player)
+	for _, record in trackedConnections do
+		local connections = record.Players[player]
+		if connections then
+			disconnectList(connections)
+			record.Players[player] = nil
+		end
+	end
+end
+
+local function cleanupAllTrackedConnections()
+	for service, record in trackedConnections do
+		disconnectList(record.Global)
+		for player, connections in record.Players do
+			disconnectList(connections)
+			record.Players[player] = nil
+		end
+		trackedConnections[service] = nil
+	end
+end
+
+local function ensureConnectionCleanup()
+	if not playerRemovingConnection then
+		playerRemovingConnection = Players.PlayerRemoving:Connect(cleanupPlayerConnections)
+	end
+	if not closeConnectionRegistered then
+		closeConnectionRegistered = true
+		game:BindToClose(cleanupAllTrackedConnections)
+	end
 end
 
 local function DoesServiceExist(serviceName: string): boolean
@@ -408,6 +454,72 @@ function KnitServer.GetServices(): { [string]: Service }
 	assert(started, "Cannot call GetServices until Knit has been started")
 
 	return services
+end
+
+--[=[
+	Tracks a service-owned connection so Knit can disconnect it during explicit
+	cleanup or server shutdown. Pass a player to scope the connection to that
+	player; it is disconnected automatically when that player leaves.
+	@return RBXScriptConnection
+]=]
+function KnitServer.TrackConnection(service: Service, connection: RBXScriptConnection, player: Player?)
+	assert(type(service) == "table" and services[service.Name] == service, "TrackConnection requires a registered Knit service")
+	assert(typeof(connection) == "RBXScriptConnection", "TrackConnection requires an RBXScriptConnection")
+	assert(player == nil or (typeof(player) == "Instance" and player:IsA("Player")), "Player must be a Player or nil")
+
+	ensureConnectionCleanup()
+	local record = trackedConnections[service]
+	if not record then
+		record = { Global = {}, Players = {} }
+		trackedConnections[service] = record
+	end
+
+	if player then
+		if player.Parent ~= Players then
+			connection:Disconnect()
+			return connection
+		end
+		local connections = record.Players[player]
+		if not connections then
+			connections = {}
+			record.Players[player] = connections
+		end
+		table.insert(connections, connection)
+	else
+		table.insert(record.Global, connection)
+	end
+
+	return connection
+end
+
+--[=[
+	Disconnects tracked connections for a service. When a player is supplied,
+	only that player's connections are disconnected; otherwise all tracked
+	connections owned by the service are disconnected.
+]=]
+function KnitServer.CleanupConnections(service: Service, player: Player?)
+	assert(type(service) == "table" and services[service.Name] == service, "CleanupConnections requires a registered Knit service")
+	assert(player == nil or (typeof(player) == "Instance" and player:IsA("Player")), "Player must be a Player or nil")
+
+	local record = trackedConnections[service]
+	if not record then
+		return
+	end
+
+	if player then
+		local connections = record.Players[player]
+		if connections then
+			disconnectList(connections)
+			record.Players[player] = nil
+		end
+	else
+		disconnectList(record.Global)
+		for trackedPlayer, connections in record.Players do
+			disconnectList(connections)
+			record.Players[trackedPlayer] = nil
+		end
+		trackedConnections[service] = nil
+	end
 end
 
 --[=[

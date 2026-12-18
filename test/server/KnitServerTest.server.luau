@@ -187,6 +187,10 @@ assert(not pcall(function()
 	Knit.CreateService({ Name = "InvalidExposureService", Client = { PrivateData = { Secret = true } } })
 end), "Unsupported client data should not be exposed")
 
+local connectionProbe = Instance.new("BindableEvent")
+local trackedConnection = connectionProbe.Event:Connect(function() end)
+assert(Knit.TrackConnection(MyService, trackedConnection) == trackedConnection, "TrackConnection should return the connection")
+
 Knit.Start({
 	OnServiceError = function(stage, serviceName, err)
 		table.insert(lifecycleErrors, stage .. ":" .. serviceName)
@@ -208,6 +212,9 @@ Knit.Start({
 })
 	:andThen(function()
 		print("KnitServer started")
+		Knit.CleanupConnections(MyService)
+		assert(not trackedConnection.Connected, "CleanupConnections should disconnect tracked service connections")
+		connectionProbe:Destroy()
 		task.wait(0.1)
 		assert(table.find(initializationOrder, "MyService") ~= nil, "Healthy service should initialize after its dependency")
 		assert(table.find(initializationOrder, "HealthyStartService") ~= nil, "Healthy KnitStart should run")
