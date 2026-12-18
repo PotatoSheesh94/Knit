@@ -387,15 +387,20 @@ local function validateSchemaValue(value, descriptor, depth)
 		end
 		if descriptor.Element ~= nil then
 			local count = 0
+			local maxIndex = 0
 			for key, item in value do
 				if type(key) ~= "number" or key % 1 ~= 0 or key < 1 then
 					return false, "schema_array_key_invalid"
 				end
 				count += 1
+				maxIndex = math.max(maxIndex, key)
 				local valid, reason = validateSchemaValue(item, descriptor.Element, depth + 1)
 				if not valid then
 					return false, reason
 				end
+			end
+			if maxIndex ~= count then
+				return false, "schema_array_not_dense"
 			end
 			if descriptor.MinItems ~= nil and count < descriptor.MinItems then
 				return false, "schema_array_too_short"
