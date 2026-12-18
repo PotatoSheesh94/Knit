@@ -57,11 +57,28 @@ local function reject(options, player, serviceName, remoteName, reason)
 end
 
 local ROBLOX_VALUE_TYPES = {
-	Vector2 = true, Vector3 = true, Vector2int16 = true, Vector3int16 = true,
-	CFrame = true, Color3 = true, BrickColor = true, UDim = true, UDim2 = true,
-	Rect = true, Ray = true, Region3 = true, Region3int16 = true, NumberRange = true,
-	NumberSequence = true, ColorSequence = true, PhysicalProperties = true,
-	EnumItem = true, DateTime = true, Font = true, Axes = true, Faces = true,
+	Vector2 = true,
+	Vector3 = true,
+	Vector2int16 = true,
+	Vector3int16 = true,
+	CFrame = true,
+	Color3 = true,
+	BrickColor = true,
+	UDim = true,
+	UDim2 = true,
+	Rect = true,
+	Ray = true,
+	Region3 = true,
+	Region3int16 = true,
+	NumberRange = true,
+	NumberSequence = true,
+	ColorSequence = true,
+	PhysicalProperties = true,
+	EnumItem = true,
+	DateTime = true,
+	Font = true,
+	Axes = true,
+	Faces = true,
 }
 
 local function validateValue(value, limits, state, depth)
@@ -182,14 +199,20 @@ function Security.CreateInboundMiddleware(config, serviceName, remoteName)
 
 	assert(type(options.Methods) == "table", "Security.Methods must be a table")
 	local methodOptions = options.Methods[remoteName]
-	assert(methodOptions == nil or type(methodOptions) == "table", "Security.Methods." .. remoteName .. " must be a table")
+	assert(
+		methodOptions == nil or type(methodOptions) == "table",
+		"Security.Methods." .. remoteName .. " must be a table"
+	)
 	if type(methodOptions) == "table" then
 		options = merge(options, methodOptions)
 	end
 
 	assert(options.Validate == nil or type(options.Validate) == "function", "Security.Validate must be a function")
 	assert(options.Authorize == nil or type(options.Authorize) == "function", "Security.Authorize must be a function")
-	assert(options.OnRejected == nil or type(options.OnRejected) == "function", "Security.OnRejected must be a function")
+	assert(
+		options.OnRejected == nil or type(options.OnRejected) == "function",
+		"Security.OnRejected must be a function"
+	)
 
 	local rate = options.RequestsPerSecond
 	local burst = options.Burst
@@ -201,8 +224,14 @@ function Security.CreateInboundMiddleware(config, serviceName, remoteName)
 		MaxTableEntries = options.MaxTableEntries,
 	}
 
-	assert(type(rate) == "number" and rate > 0 and rate < math.huge, "Security.RequestsPerSecond must be finite and positive")
-	assert(type(burst) == "number" and burst >= 1 and burst < math.huge, "Security.Burst must be finite and at least 1")
+	assert(
+		type(rate) == "number" and rate > 0 and rate < math.huge,
+		"Security.RequestsPerSecond must be finite and positive"
+	)
+	assert(
+		type(burst) == "number" and burst >= 1 and burst < math.huge,
+		"Security.Burst must be finite and at least 1"
+	)
 	for name, value in limits do
 		assert(
 			type(value) == "number" and value >= 1 and value % 1 == 0,
@@ -260,7 +289,10 @@ function Security.CreateRequestGuard(config, serviceName, remoteName)
 	end
 	assert(type(options.Methods) == "table", "Security.Methods must be a table")
 	local methodOptions = options.Methods[remoteName]
-	assert(methodOptions == nil or type(methodOptions) == "table", "Security.Methods." .. remoteName .. " must be a table")
+	assert(
+		methodOptions == nil or type(methodOptions) == "table",
+		"Security.Methods." .. remoteName .. " must be a table"
+	)
 	if type(methodOptions) == "table" then
 		options = merge(options, methodOptions)
 	end
