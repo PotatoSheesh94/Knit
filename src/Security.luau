@@ -486,12 +486,6 @@ function Security.CreateOutboundMiddleware(config, serviceName, remoteName)
 	end
 
 	return function(player, args)
-		local escalation = options.AbuseEscalation
-		local abuseState = abuseStates[player]
-		if escalation and abuseState and os.clock() < abuseState.throttleUntil then
-			return reject(options, player, serviceName, remoteName, "temporarily_throttled")
-		end
-
 		if type(args) ~= "table" then
 			return false
 		end
@@ -654,6 +648,12 @@ function Security.CreateInboundMiddleware(config, serviceName, remoteName)
 	end
 
 	return function(player, args)
+		local escalation = options.AbuseEscalation
+		local abuseState = abuseStates[player]
+		if escalation and abuseState and os.clock() < abuseState.throttleUntil then
+			return reject(options, player, serviceName, remoteName, "temporarily_throttled")
+		end
+
 		if type(args) ~= "table" then
 			return reject(options, player, serviceName, remoteName, "invalid_arguments")
 		end
