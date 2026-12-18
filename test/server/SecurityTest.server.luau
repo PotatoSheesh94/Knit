@@ -356,6 +356,28 @@ local unaffectedRemote = create({
 assert(unaffectedRemote(throttledPlayer, table.pack("request")) == true, "Abuse throttling should be isolated to the affected remote")
 Security._CleanupPlayer(throttledPlayer)
 
+local playerWideThrottlePlayer = {}
+local playerWideThrottleReason = nil
+local playerWideSource = create({
+	RequestsPerSecond = 0.001,
+	Burst = 1,
+	AbuseEscalation = {
+		ThrottleThreshold = 1,
+		ThrottleDuration = 30,
+		ThrottleScope = "player",
+	},
+}, "SecurityEscalation", "PlayerThrottleSource")
+assert(playerWideSource(playerWideThrottlePlayer, table.pack("first")) == true)
+assert(playerWideSource(playerWideThrottlePlayer, table.pack("second")) == false)
+local playerWideTarget = create({
+	OnRejected = function(_, _, _, reason)
+		playerWideThrottleReason = reason
+	end,
+}, "SecurityEscalation", "PlayerThrottleTarget")
+assert(playerWideTarget(playerWideThrottlePlayer, table.pack("request")) == false)
+assert(playerWideThrottleReason == "temporarily_throttled", "Player-wide throttle should apply across remotes")
+Security._CleanupPlayer(playerWideThrottlePlayer)
+
 local guardEscalations = {}
 local guardEscalationPlayer = {}
 local escalationGuard = Security.CreateRequestGuard({
