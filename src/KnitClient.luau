@@ -33,12 +33,14 @@ type PerServiceMiddleware = { [string]: Middleware }
 --[=[
 	@interface ControllerDef
 	.Name string
+	.Dependencies {string}?
 	.[any] any
 	@within KnitClient
 	Used to define a controller when creating it in `CreateController`.
 ]=]
 type ControllerDef = {
 	Name: string,
+	Dependencies: { string }?,
 	[any]: any,
 }
 
@@ -67,6 +69,8 @@ type Service = {
 	.ServicePromises boolean?
 	.Middleware Middleware?
 	.PerServiceMiddleware PerServiceMiddleware?
+	.OnControllerError ((stage: string, controllerName: string, error: any) -> ())?
+	.OnControllerStateChanged ((controllerName: string, state: string, previousState: string?, error: string?) -> ())?
 	@within KnitClient
 
 	- `ServicePromises` defaults to `true` and indicates if service methods use promises.
@@ -77,6 +81,8 @@ type KnitOptions = {
 	ServicePromises: boolean,
 	Middleware: Middleware?,
 	PerServiceMiddleware: PerServiceMiddleware?,
+	OnControllerError: ((string, string, any) -> ())?,
+	OnControllerStateChanged: ((string, string, string?, string?) -> ())?,
 }
 
 local defaultOptions: KnitOptions = {
@@ -117,6 +123,7 @@ local Comm = require(KnitClient.Util.Comm)
 local ClientComm = Comm.ClientComm
 
 local controllers: { [string]: Controller } = {}
+local controllerStates = {}
 local services: { [string]: Service } = {}
 local servicesFolder = nil
 
@@ -124,10 +131,95 @@ local started = false
 local startedComplete = false
 local onStartedComplete = Instance.new("BindableEvent")
 
+local function SetControllerState(controller: Controller, state: string, err: any?)
+	local previous = controllerStates[controller.Name]
+	local previousState = if previous then previous.State else nil
+	local errorMessage = if err ~= nil then tostring(err) else nil
+	controllerStates[controller.Name] = {
+		State = state,
+		PreviousState = previousState,
+		Error = errorMessage,
+		ChangedAt = os.clock(),
+	}
+
+	local callback = selectedOptions and selectedOptions.OnControllerStateChanged
+	if type(callback) == "function" then
+		local ok, callbackError = pcall(callback, controller.Name, state, previousState, errorMessage)
+		if not ok then
+			warn("[KnitLifecycle] OnControllerStateChanged callback failed:", callbackError)
+		end
+	end
+end
+
+--[=[
+	Returns a snapshot of a controller's lifecycle state. States include
+	registered, initializing, initialized, starting, started, blocked, and failed.
+	Failed hooks are not automatically retried because user hooks may not be idempotent.
+]=]
+function KnitClient.GetControllerState(controllerName: string)
+	assert(type(controllerName) == "string", "ControllerName must be a string")
+	local state = controllerStates[controllerName]
+	assert(state ~= nil, `Could not find controller state for "{controllerName}"`)
+	return table.clone(state)
+end
+
+--[=[
+	Returns snapshots of all registered controller lifecycle states.
+]=]
+function KnitClient.GetControllerStates()
+	local result = {}
+	for controllerName, state in controllerStates do
+		result[controllerName] = table.clone(state)
+	end
+	return result
+end
+
 local function DoesControllerExist(controllerName: string): boolean
 	local controller: Controller? = controllers[controllerName]
-
 	return controller ~= nil
+end
+
+local function GetControllerOrder(): { Controller }
+	local ordered = {}
+	local states = {}
+
+	local function visit(controllerName: string)
+		local state = states[controllerName]
+		assert(state ~= 1, `Circular controller dependency detected at "{controllerName}"`)
+		if state == 2 then
+			return
+		end
+		local controller = controllers[controllerName]
+		assert(controller ~= nil, `Unknown controller dependency "{controllerName}"`)
+		states[controllerName] = 1
+		local dependencies = controller.Dependencies or {}
+		assert(type(dependencies) == "table", `Controller "{controllerName}" Dependencies must be an array`)
+		for _, dependencyName in dependencies do
+			assert(
+				type(dependencyName) == "string" and #dependencyName > 0,
+				`Controller "{controllerName}" has an invalid dependency name`
+			)
+			visit(dependencyName)
+		end
+		states[controllerName] = 2
+		table.insert(ordered, controller)
+	end
+
+	for controllerName in controllers do
+		visit(controllerName)
+	end
+	return ordered
+end
+
+local function ReportControllerError(stage: string, controller: Controller, err: any)
+	warn(`[KnitLifecycle] {stage} failed for controller "{controller.Name}": {tostring(err)}`)
+	local callback = selectedOptions and selectedOptions.OnControllerError
+	if type(callback) == "function" then
+		local ok, callbackError = pcall(callback, stage, controller.Name, err)
+		if not ok then
+			warn("[KnitLifecycle] OnControllerError callback failed:", callbackError)
+		end
+	end
 end
 
 local function GetServicesFolder()
@@ -185,7 +277,23 @@ function KnitClient.CreateController(controllerDef: ControllerDef): Controller
 	assert(not started, `Controllers cannot be created after calling "Knit.Start()"`)
 
 	local controller = controllerDef :: Controller
+	if controller.Dependencies ~= nil then
+		assert(type(controller.Dependencies) == "table", "Controller.Dependencies must be an array")
+		local seenDependencies = {}
+		for _, dependencyName in controller.Dependencies do
+			assert(
+				type(dependencyName) == "string" and #dependencyName > 0,
+				"Controller dependencies must be non-empty controller names"
+			)
+			assert(
+				not seenDependencies[dependencyName],
+				`Duplicate dependency "{dependencyName}" in controller "{controller.Name}"`
+			)
+			seenDependencies[dependencyName] = true
+		end
+	end
 	controllers[controller.Name] = controller
+	SetControllerState(controller, "registered")
 
 	return controller
 end
@@ -340,51 +448,110 @@ function KnitClient.Start(options: KnitOptions?)
 		return Promise.reject("Knit already started")
 	end
 
-	started = true
-
-	table.freeze(controllers)
-
-	if options == nil then
-		selectedOptions = defaultOptions
-	else
-		assert(typeof(options) == "table", `KnitOptions should be a table or nil; got {typeof(options)}`)
-		selectedOptions = options
-		for k, v in defaultOptions do
-			if selectedOptions[k] == nil then
-				selectedOptions[k] = v
-			end
+	assert(options == nil or typeof(options) == "table", `KnitOptions should be a table or nil; got {typeof(options)}`)
+	selectedOptions = if options == nil then table.clone(defaultOptions) else table.clone(options)
+	for key, value in defaultOptions do
+		if selectedOptions[key] == nil then
+			selectedOptions[key] = value
 		end
 	end
+	assert(
+		selectedOptions.OnControllerError == nil or type(selectedOptions.OnControllerError) == "function",
+		"KnitOptions.OnControllerError must be a function"
+	)
+	assert(
+		selectedOptions.OnControllerStateChanged == nil or type(selectedOptions.OnControllerStateChanged) == "function",
+		"KnitOptions.OnControllerStateChanged must be a function"
+	)
+	assert(
+		selectedOptions.Middleware == nil or type(selectedOptions.Middleware) == "table",
+		"KnitOptions.Middleware must be a table"
+	)
 	if type(selectedOptions.PerServiceMiddleware) ~= "table" then
 		selectedOptions.PerServiceMiddleware = {}
 	end
 
+	local controllerOrder = GetControllerOrder()
+	local controllerInitSucceeded = {}
+	started = true
+	table.freeze(controllers)
+
 	return Promise.new(function(resolve)
-		-- Init:
-		local promisesStartControllers = {}
-
-		for _, controller in controllers do
-			if type(controller.KnitInit) == "function" then
-				table.insert(
-					promisesStartControllers,
-					Promise.new(function(r)
-						debug.setmemorycategory(controller.Name)
-						controller:KnitInit()
-						r()
-					end)
-				)
+		-- Initialize independent controllers concurrently while respecting
+		-- dependencies. A failure is reported without blocking unrelated hooks.
+		local initPromises = {}
+		local allInitPromises = {}
+		for _, controller in controllerOrder do
+			local dependencyPromises = {}
+			for _, dependencyName in controller.Dependencies or {} do
+				table.insert(dependencyPromises, initPromises[dependencyName])
 			end
-		end
 
-		resolve(Promise.all(promisesStartControllers))
+			local initPromise = Promise.all(dependencyPromises):andThen(function()
+				SetControllerState(controller, "initializing")
+				for _, dependencyName in controller.Dependencies or {} do
+					if controllerInitSucceeded[dependencyName] == false then
+						controllerInitSucceeded[controller.Name] = false
+						SetControllerState(controller, "blocked", "A controller dependency failed to initialize")
+						ReportControllerError(
+							"KnitInitSkipped",
+							controller,
+							"A controller dependency failed to initialize"
+						)
+						return
+					end
+				end
+
+				if type(controller.KnitInit) == "function" then
+					debug.setmemorycategory(controller.Name)
+					local ok, err = xpcall(function()
+						controller:KnitInit()
+					end, debug.traceback)
+					controllerInitSucceeded[controller.Name] = ok
+					if not ok then
+						ReportControllerError("KnitInit", controller, err)
+						SetControllerState(controller, "failed", err)
+					else
+						SetControllerState(controller, "initialized")
+					end
+				else
+					controllerInitSucceeded[controller.Name] = true
+					SetControllerState(controller, "initialized")
+				end
+			end)
+			initPromises[controller.Name] = initPromise
+			table.insert(allInitPromises, initPromise)
+		end
+		resolve(Promise.all(allInitPromises))
 	end):andThen(function()
-		-- Start:
-		for _, controller in controllers do
-			if type(controller.KnitStart) == "function" then
+		-- Run start hooks independently so yielding or failing in one controller
+		-- cannot block unrelated controllers.
+		for _, controller in controllerOrder do
+			if controllerInitSucceeded[controller.Name] == false then
+				if controllerStates[controller.Name].State ~= "failed" then
+					SetControllerState(controller, "blocked", "Controller initialization or a dependency failed")
+				end
+				ReportControllerError(
+					"KnitStartSkipped",
+					controller,
+					"Controller initialization or a dependency failed"
+				)
+			elseif type(controller.KnitStart) == "function" then
+				SetControllerState(controller, "starting")
 				task.spawn(function()
 					debug.setmemorycategory(controller.Name)
-					controller:KnitStart()
+					local ok, err = xpcall(function()
+						controller:KnitStart()
+					end, debug.traceback)
+					if not ok then
+						ReportControllerError("KnitStart", controller, err)
+						SetControllerState(controller, "failed", err)
+					else
+						SetControllerState(controller, "started")
+					end
 				end)
+			else
+				SetControllerState(controller, "started")
 			end
 		end
 

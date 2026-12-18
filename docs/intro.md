@@ -24,3 +24,8 @@ From professional game studios to independent developers, Knit offers a powerful
 
 ### Widely Used
 Knit has been battle-tested in the Roblox ecosystem, and has proven itself to be reliable in both stability and scale. Knit is also open-source and encourages developers to contribute to the growth of the framework.
+
+
+## Security
+
+Knit includes configurable server-side remote validation, per-player rate limits, concurrent request caps, and authorization hooks. See the [Security guide](security.md) before exposing gameplay-changing methods to clients.
