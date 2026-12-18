@@ -286,6 +286,28 @@ local schemaMistake = create({
 assert(schemaMistake(schemaEscalationPlayer, table.pack("not a number")) == false)
 assert(not schemaEscalationReported, "Ordinary schema mistakes must not trigger abuse escalation")
 
+local kickCount = 0
+local kickPlayer = {
+	Kick = function(_, message)
+		kickCount += 1
+		assert(message == "Repeated remote abuse")
+	end,
+}
+local kickPolicy = create({
+	RequestsPerSecond = 0.001,
+	Burst = 1,
+	AbuseEscalation = {
+		KickThreshold = 1,
+		KickEnabled = true,
+		KickMessage = "Repeated remote abuse",
+	},
+}, "SecurityEscalation", "OptInKick")
+assert(kickPolicy(kickPlayer, table.pack("first")) == true)
+assert(kickPolicy(kickPlayer, table.pack("second")) == false)
+assert(kickCount == 1, "Configured kick policy should disconnect only when explicitly enabled")
+Security._CleanupPlayer(kickPlayer)
+
+
 local throttledPlayer = {}
 local throttleRejectionReason = nil
 local throttleEscalationAction = nil
