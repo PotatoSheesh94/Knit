@@ -228,10 +228,7 @@ function Security.CreateInboundMiddleware(config, serviceName, remoteName)
 		type(rate) == "number" and rate > 0 and rate < math.huge,
 		"Security.RequestsPerSecond must be finite and positive"
 	)
-	assert(
-		type(burst) == "number" and burst >= 1 and burst < math.huge,
-		"Security.Burst must be finite and at least 1"
-	)
+	assert(type(burst) == "number" and burst >= 1 and burst < math.huge, "Security.Burst must be finite and at least 1")
 	for name, value in limits do
 		assert(
 			type(value) == "number" and value >= 1 and value % 1 == 0,
