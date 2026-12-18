@@ -200,6 +200,19 @@ Actions are reported once per player/remote endpoint and scoring window as each 
 
 Set `RequestTimeout` per method to bound how long the remote caller waits for a response. When the deadline expires, Knit returns `nil` and invokes `OnTimeout(player, serviceName, remoteName, timeoutSeconds)` when configured. **This is not forced cancellation:** Roblox does not provide a safe way for Knit to terminate an arbitrary running Luau handler. The handler continues in the background, and its concurrency slot remains occupied until it actually finishes. This prevents timed-out work from silently becoming unbounded. Service code must still use cooperative cancellation/deadlines for external requests and must not commit stale results after a timeout.
 
+## Lifecycle state observability and recovery
+
+Services and controllers expose read-only lifecycle snapshots:
+
+- Server: `Knit.GetServiceState(name)` and `Knit.GetServiceStates()`.
+- Client: `Knit.GetControllerState(name)` and `Knit.GetControllerStates()`.
+
+Each snapshot contains `State`, `PreviousState`, `Error`, and `ChangedAt`. States are `registered`, `initializing`, `initialized`, `starting`, `started`, `blocked`, or `failed`. A dependency failure marks dependent services/controllers as `blocked`; a hook failure marks its owner as `failed`.
+
+The server's `Knit.Start` options accept `OnServiceStateChanged(serviceName, state, previousState, error)`; the client's `Knit.Start` options accept `OnControllerStateChanged(controllerName, state, previousState, error)`. These callbacks are protected with `pcall`, so callback errors do not interrupt lifecycle execution. State getters return snapshots rather than the internal state records.
+
+Knit does not automatically rerun failed `KnitInit` or `KnitStart` hooks. Those hooks can have non-idempotent side effects, so automatic retries could duplicate connections, purchases, data writes, or other work. On server hook failure, Knit cleans up connections registered through `Knit.TrackConnection`; dependent services are blocked. Use the state callback to observe failures and perform game-specific recovery. Recreate or repair application-owned resources explicitly; do not assume a failed hook will be retried.
+
 ## Service lifecycle hardening
 
 Services may declare dependencies to guarantee deterministic initialization order:
