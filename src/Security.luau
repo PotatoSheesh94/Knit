@@ -77,6 +77,16 @@ local DEFAULT_ABUSE_REASONS = {
 }
 
 local function reportEscalation(options, player, serviceName, remoteName, action, state, reason)
+	warn(
+		"[KnitSecurity] Abuse escalation:",
+		action,
+		player,
+		serviceName .. "." .. remoteName,
+		"score",
+		state.score,
+		"reason",
+		reason
+	)
 	local callback = options.OnEscalation
 	if type(callback) == "function" then
 		local ok, err = pcall(callback, player, serviceName, remoteName, action, state.score, reason)
