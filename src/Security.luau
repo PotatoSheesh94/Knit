@@ -472,7 +472,10 @@ function Security.CreateInboundMiddleware(config, serviceName, remoteName)
 	end
 
 	assert(options.Validate == nil or type(options.Validate) == "function", "Security.Validate must be a function")
-	assert(options.Schema == nil or type(options.Schema) == "table", "Security.Schema must be an array of argument descriptors")
+	assert(
+		options.Schema == nil or type(options.Schema) == "table",
+		"Security.Schema must be an array of argument descriptors"
+	)
 	assert(options.Authorize == nil or type(options.Authorize) == "function", "Security.Authorize must be a function")
 	assert(
 		options.OnRejected == nil or type(options.OnRejected) == "function",
