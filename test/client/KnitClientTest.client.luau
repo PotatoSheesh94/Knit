@@ -106,6 +106,16 @@ Knit.Start({
 			adminSignal:FireServer("unauthorized")
 		end), "Direct RemoteEvent invocation should be safely dropped")
 
+		local adminUnreliableSignal = findRemote("AdminUnreliableSignal", "UnreliableRemoteEvent")
+		assert(pcall(function()
+			adminUnreliableSignal:FireServer("unauthorized")
+		end), "Direct UnreliableRemoteEvent invocation should be safely dropped")
+
+		local adminProperty = findRemote("AdminProperty", "RemoteEvent")
+		assert(pcall(function()
+			adminProperty:FireServer()
+		end), "Direct RemoteProperty request should be safely rejected")
+
 		local slowAction = findRemote("SlowAction", "RemoteFunction")
 		local firstResult = slowAction:InvokeServer()
 		assert(firstResult == nil, "RemoteFunction should return at its configured timeout")

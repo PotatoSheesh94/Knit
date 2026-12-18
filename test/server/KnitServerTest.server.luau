@@ -50,10 +50,19 @@ local slowActionCompleted = false
 local slowActionTimeouts = 0
 local payloadProbeExecuted = false
 local spamProbeExecutions = 0
+local propertyRequestRejections = 0
+local unreliableSignalRejections = 0
 local ProtectedService = Knit.CreateService({
 	Name = "ProtectedService",
 	Security = {
 		RequireAuthorization = true,
+		OnRejected = function(_player, _serviceName, remoteName, reason)
+			if reason == "unauthorized" and remoteName == "AdminProperty" then
+				propertyRequestRejections += 1
+			elseif reason == "unauthorized" and remoteName == "AdminUnreliableSignal" then
+				unreliableSignalRejections += 1
+			end
+		end,
 		OnTimeout = function(_player, _serviceName, remoteName, _timeout)
 			if remoteName == "SlowAction" then
 				slowActionTimeouts += 1
@@ -92,10 +101,22 @@ local ProtectedService = Knit.CreateService({
 					return false
 				end,
 			},
+			AdminUnreliableSignal = {
+				Authorize = function()
+					return false
+				end,
+			},
+			AdminProperty = {
+				Authorize = function()
+					return false
+				end,
+			},
 		},
 	},
 	Client = {
 		AdminSignal = Knit.CreateSignal(),
+		AdminUnreliableSignal = Knit.CreateUnreliableSignal(),
+		AdminProperty = Knit.CreateProperty("server-only-value"),
 	},
 })
 function ProtectedService.Client:AdminAction(_player, _reason)
@@ -201,6 +222,8 @@ Knit.Start({
 			assert(slowActionStarted == 1, "Timed-out request must remain concurrency-limited until work completes")
 			assert(slowActionCompleted, "A timed-out handler is not forcibly cancelled")
 			assert(slowActionTimeouts == 1, "Request timeout telemetry should fire once")
+			assert(propertyRequestRejections == 1, "Unauthorized RemoteProperty requests must be rejected")
+			assert(unreliableSignalRejections == 1, "Unauthorized unreliable signals must be rejected")
 			assert(not payloadProbeExecuted, "Oversized direct payload must be rejected before method execution")
 			assert(spamProbeExecutions == 1, "Direct remote spam must be rate limited")
 			print("[KnitSecurity] Hostile-client remote regression tests passed")
