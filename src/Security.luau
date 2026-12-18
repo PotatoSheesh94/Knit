@@ -205,6 +205,56 @@ local function validateArguments(args, limits)
 	return ok, reason
 end
 
+
+-- Validate values returned by a client-callable RemoteFunction. This is
+-- opt-in because applications may intentionally return custom Roblox values.
+function Security.ValidateResponse(config, player, serviceName, remoteName, results)
+	if config == false or type(config) ~= "table" then
+		return true
+	end
+
+	local validator = config.ValidateResponse
+	if validator == nil then
+		return true
+	end
+
+	local reason = nil
+	if type(validator) ~= "function" then
+		reason = "invalid_response_validator"
+	else
+		local limits = {
+			MaxPayloadDepth = config.MaxPayloadDepth or DEFAULTS.MaxPayloadDepth,
+			MaxPayloadNodes = config.MaxPayloadNodes or DEFAULTS.MaxPayloadNodes,
+			MaxStringLength = config.MaxStringLength or DEFAULTS.MaxStringLength,
+			MaxPayloadBytes = config.MaxPayloadBytes or DEFAULTS.MaxPayloadBytes,
+			MaxTableEntries = config.MaxTableEntries or DEFAULTS.MaxTableEntries,
+		}
+		local valid, validationReason = validateArguments(results, limits)
+		if not valid then
+			reason = validationReason
+		else
+			local ok, accepted = pcall(validator, player, results)
+			if not ok or accepted ~= true then
+				reason = "response_validation_failed"
+			end
+		end
+	end
+
+	if reason then
+		warn("[KnitSecurity] Rejected response from " .. serviceName .. "." .. remoteName .. ": " .. reason)
+		local callback = config.OnResponseRejected
+		if type(callback) == "function" then
+			local ok, err = pcall(callback, player, serviceName, remoteName, reason)
+			if not ok then
+				warn("[KnitSecurity] OnResponseRejected callback failed:", err)
+			end
+		end
+		return false
+	end
+
+	return true
+end
+
 local function allowRequest(player, key, now, rate, burst)
 	local playerBuckets = buckets[player]
 	if not playerBuckets then

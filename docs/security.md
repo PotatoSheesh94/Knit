@@ -148,3 +148,28 @@ local InventoryService = Knit.CreateService({
 Knit validates dependency names, rejects missing dependencies and dependency cycles before startup, and initializes dependencies before dependents. Independent initialization hooks run concurrently; if a dependency fails, dependent services are skipped while unrelated services continue. Duplicate service names are rejected. The `Client` table is an explicit remote API surface: only functions, Knit signals, and Knit properties are accepted; arbitrary tables or values are rejected so private service data cannot be accidentally published.
 
 Knit isolates `KnitInit` and `KnitStart` errors per service. A failing hook is reported through `OnServiceError(stage, serviceName, error)` and does not prevent unrelated services from receiving their lifecycle hooks. A failed hook can still leave that particular service partially initialized; game code should keep initialization transactional and avoid committing partial state before it succeeds.
+
+
+## RemoteFunction response validation
+
+Inbound request checks cannot determine whether a service accidentally returns private data. For client-callable methods that return player-specific or otherwise sensitive values, add an explicit response policy. It receives the packed return-value array (including its `n` field) and must return exactly `true`. Responses that fail the structural payload limits or the policy are withheld from the client and reported through `OnResponseRejected`.
+
+```lua
+Security = {
+    Methods = {
+        GetProfile = {
+            ValidateResponse = function(player, results)
+                local profile = results[1]
+                return type(profile) == "table"
+                    and profile.UserId == player.UserId
+                    and profile.PrivateNotes == nil
+            end,
+            OnResponseRejected = function(player, serviceName, remoteName, reason)
+                warn("Blocked unsafe response", player.UserId, serviceName, remoteName, reason)
+            end,
+        },
+    },
+}
+```
+
+Response validation is opt-in and currently applies to RemoteFunction return values. It is not automatic secret detection or redaction: the service author must define what is safe to disclose. RemoteSignals and RemoteProperties should still only publish data intended for their recipients.

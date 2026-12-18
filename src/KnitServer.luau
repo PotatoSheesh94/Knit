@@ -673,7 +673,11 @@ function KnitServer.Start(options: KnitOptions?)
 							)
 							return nil
 						end
-						return table.unpack(results, 2, results.n)
+						local response = table.pack(table.unpack(results, 2, results.n))
+						if not KnitSecurity.ValidateResponse(remoteSecurityOptions, player, service.Name, k, response) then
+							return nil
+						end
+						return table.unpack(response, 1, response.n)
 					end
 					service.KnitComm:WrapMethod(service.Client, k, GetInboundMiddleware(service, k, inbound), outbound)
 				elseif v == SIGNAL_MARKER then

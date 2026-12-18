@@ -67,6 +67,24 @@ Security.ReleaseRequest(player, "SecurityTest", "Concurrent")
 assert(guard(player) == true)
 Security.ReleaseRequest(player, "SecurityTest", "Concurrent")
 
+-- Response validation rejects oversized or policy-disallowed server results.
+local responseRejected = false
+local responsePolicy = {
+	ValidateResponse = function(_, results)
+		return type(results[1]) == "table" and results[1].Public == true
+	end,
+	OnResponseRejected = function(rejectedPlayer, serviceName, remoteName, reason)
+		responseRejected = rejectedPlayer == player
+			and serviceName == "SecurityTest"
+			and remoteName == "Response"
+			and reason == "response_validation_failed"
+	end,
+}
+assert(Security.ValidateResponse(responsePolicy, player, "SecurityTest", "Response", table.pack({ Public = true })) == true)
+assert(Security.ValidateResponse(responsePolicy, player, "SecurityTest", "Response", table.pack({ Private = true })) == false)
+assert(responseRejected)
+assert(Security.ValidateResponse({ ValidateResponse = function() return true end, MaxStringLength = 4 }, player, "SecurityTest", "BoundedResponse", table.pack("oversized")) == false)
+
 -- Explicit opt-out is supported.
 assert(create(false, "SecurityTest", "Disabled") == nil)
 
