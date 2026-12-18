@@ -111,9 +111,19 @@ local function validateValue(value, limits, state, depth)
 			state.seen[value] = nil
 			return false, "invalid_table_key"
 		end
-		if keyType == "string" and #key > limits.MaxStringLength then
+		if keyType == "string" then
+			if #key > limits.MaxStringLength then
+				state.seen[value] = nil
+				return false, "table_key_too_large"
+			end
+			state.bytes += #key
+			if state.bytes > limits.MaxStringLength * 4 then
+				state.seen[value] = nil
+				return false, "payload_too_large"
+			end
+		elseif key ~= key or key == math.huge or key == -math.huge then
 			state.seen[value] = nil
-			return false, "table_key_too_large"
+			return false, "invalid_table_key"
 		end
 		local ok, reason = validateValue(child, limits, state, depth + 1)
 		if not ok then
