@@ -256,7 +256,6 @@ end
 
 local currentRequestContexts = {}
 
-
 function Security.CreateOutboundMiddleware(config, serviceName, remoteName)
 	if config == false or type(config) ~= "table" or config.Enabled == false then
 		return nil

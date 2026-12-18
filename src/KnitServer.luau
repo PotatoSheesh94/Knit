@@ -827,16 +827,33 @@ function KnitServer.Start(options: KnitOptions?)
 						end
 						return table.unpack(results, 2, results.n)
 					end
-					service.KnitComm:WrapMethod(service.Client, k, GetInboundMiddleware(service, k, inbound), GetOutboundMiddleware(service, k, outbound))
+					service.KnitComm:WrapMethod(
+						service.Client,
+						k,
+						GetInboundMiddleware(service, k, inbound),
+						GetOutboundMiddleware(service, k, outbound)
+					)
 				elseif v == SIGNAL_MARKER then
-					service.Client[k] =
-						service.KnitComm:CreateSignal(k, false, GetInboundMiddleware(service, k, inbound), GetOutboundMiddleware(service, k, outbound))
+					service.Client[k] = service.KnitComm:CreateSignal(
+						k,
+						false,
+						GetInboundMiddleware(service, k, inbound),
+						GetOutboundMiddleware(service, k, outbound)
+					)
 				elseif v == UNRELIABLE_SIGNAL_MARKER then
-					service.Client[k] =
-						service.KnitComm:CreateSignal(k, true, GetInboundMiddleware(service, k, inbound), GetOutboundMiddleware(service, k, outbound))
+					service.Client[k] = service.KnitComm:CreateSignal(
+						k,
+						true,
+						GetInboundMiddleware(service, k, inbound),
+						GetOutboundMiddleware(service, k, outbound)
+					)
 				elseif type(v) == "table" and v[1] == PROPERTY_MARKER then
-					service.Client[k] =
-						service.KnitComm:CreateProperty(k, v[2], GetInboundMiddleware(service, k, inbound), GetOutboundMiddleware(service, k, outbound))
+					service.Client[k] = service.KnitComm:CreateProperty(
+						k,
+						v[2],
+						GetInboundMiddleware(service, k, inbound),
+						GetOutboundMiddleware(service, k, outbound)
+					)
 				end
 			end
 		end
