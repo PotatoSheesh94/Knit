@@ -4,8 +4,11 @@
 		"$className": "DataModel",
 		"ReplicatedStorage": {
 			"$className": "ReplicatedStorage",
-			"Test": {
-				"$path": "."
+			"Packages": {
+				"$path": "src/Packages",
+				"Knit": {
+					"$path": "src"
+				}
 			}
 		},
 		"ServerScriptService": {

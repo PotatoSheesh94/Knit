@@ -348,7 +348,7 @@ function KnitClient.Start(options: KnitOptions?)
 		selectedOptions = defaultOptions
 	else
 		assert(typeof(options) == "table", `KnitOptions should be a table or nil; got {typeof(options)}`)
-		selectedOptions = options
+		selectedOptions = table.clone(options)
 		for k, v in defaultOptions do
 			if selectedOptions[k] == nil then
 				selectedOptions[k] = v

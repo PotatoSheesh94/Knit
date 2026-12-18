@@ -3,7 +3,7 @@ name: CI
 on:
   push:
     branches:
-    - main
+    - '**'
   pull_request:
     branches:
     - main
@@ -14,20 +14,54 @@ jobs:
     runs-on: ubuntu-latest
     steps:
     - name: Checkout code
-      uses: actions/checkout@v4
-    - name: Install Aftman
-      uses: ok-nick/setup-aftman@v0.4.2
+      uses: actions/checkout@v7
+    - name: Install Rokit
+      uses: paradoxum-games/setup-rokit@v3
+      with:
+        version: 1.2.0
+        cache: true
     - name: Lint
       run: |
-        selene ./src
+        cd src
+        wally install
+        cd ..
+        git diff --exit-code -- src/wally.lock
+        mkdir -p build/wally-bundle
+        cp src/wally_bundle.toml build/wally-bundle/wally.toml
+        cp src/wally_bundle.lock build/wally-bundle/wally.lock
+        cd build/wally-bundle
+        wally install
+        cd ../..
+        git diff --exit-code -- src/wally_bundle.lock
+        mkdir -p build
+        rojo build test.project.json -o build/KnitTest.rbxlx
+        rojo build default.project.json -o build/KnitPackage.rbxlx
+        rojo build publish.project.json -o Knit.rbxl
+        lune run scripts/validate-build.luau
+        lune run scripts/build-model.luau
+        rojo build upload.project.json -o build/KnitUpload.rbxm
+        lune run scripts/validate-upload-model.luau
+        rojo upload --help
+        selene ./src/KnitClient.luau ./src/KnitServer.luau ./src/init.luau ./test
+    - name: Upload Studio test artifacts
+      uses: actions/upload-artifact@v7.0.2
+      with:
+        name: knit-studio-test-build
+        path: |
+          build/KnitTest.rbxlx
+          build/KnitPackage.rbxlx
+          build/KnitUpload.rbxm
+          Knit.rbxm
+        if-no-files-found: error
+        retention-days: 14
 
   style:
     name: Styling
     runs-on: ubuntu-latest
     steps:
-    - uses: actions/checkout@v4
-    - uses: JohnnyMorganz/stylua-action@v3
+    - uses: actions/checkout@v7
+    - uses: JohnnyMorganz/stylua-action@v5
       with:
         token: ${{ secrets.GITHUB_TOKEN }}
-        version: v0.20.0
-        args: --check ./src
+        version: v2.7.0
+        args: --check ./src ./test ./scripts

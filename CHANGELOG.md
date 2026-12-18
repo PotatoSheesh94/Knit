@@ -1,3 +1,18 @@
+## 1.7.1
+
+- Replace legacy `newproxy` marker objects with frozen Luau tables.
+- Clone startup options so Knit does not mutate caller-owned configuration tables.
+- Preserve the existing Knit API and service/controller lifecycle.
+- Replace archived Aftman with a pinned Rokit toolchain.
+- Upgrade Rojo to 7.8.0, Selene to 0.33.0, and StyLua to 2.7.0.
+- Add Lune 0.11.2 for Roblox place and model serialization.
+- Pin runtime and bundle dependencies with committed Wally lockfiles.
+- Add CI builds for test, package, publish, and upload projects.
+- Add server/client integration smoke tests and Lune build validation.
+- Remove the deprecated Remodel binary and configuration.
+- Use Rojo 7.8.0's modern Roblox Assets API upload flow for the existing model asset.
+- Make Wally publication opt-in until a separate package owner is registered.
+
 ## 1.7.0
 - Adds `Knit.GetServices()` function server-side
 - Adds `Knit.GetControllers()` function client-side

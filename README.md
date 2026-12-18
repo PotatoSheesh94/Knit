@@ -1,32 +1,34 @@
-[![Release](https://github.com/Sleitnick/Knit/actions/workflows/release.yaml/badge.svg)](https://github.com/Sleitnick/Knit/actions/workflows/release.yaml)
-[![CI](https://github.com/Sleitnick/Knit/actions/workflows/ci.yaml/badge.svg)](https://github.com/Sleitnick/Knit/actions/workflows/ci.yaml)
-[![Docs](https://github.com/Sleitnick/Knit/actions/workflows/docs.yaml/badge.svg)](https://github.com/Sleitnick/Knit/actions/workflows/docs.yaml)
+[![Release](https://github.com/PotatoSheesh94/Knit/actions/workflows/release.yaml/badge.svg)](https://github.com/PotatoSheesh94/Knit/actions/workflows/release.yaml)
+[![CI](https://github.com/PotatoSheesh94/Knit/actions/workflows/ci.yaml/badge.svg)](https://github.com/PotatoSheesh94/Knit/actions/workflows/ci.yaml)
+[![Docs](https://github.com/PotatoSheesh94/Knit/actions/workflows/docs.yaml/badge.svg)](https://github.com/PotatoSheesh94/Knit/actions/workflows/docs.yaml)
 
-## :warning: No Longer Maintained :warning:
+## Community-maintained fork
 
-Knit has been archived and will no longer receive updates.
+The original Sleitnick/Knit project was archived on July 31, 2024. This fork maintains the familiar Knit API while applying compatibility fixes, modern Luau improvements, dependency maintenance, and Roblox platform updates.
 
-Please [read here](/ARCHIVAL.md) for more information.
+See [the original archival note](/ARCHIVAL.md), the [compatibility policy](/ROBLOX_API_COMPATIBILITY.md), and the [Studio testing guide](/docs/testing.md).
 
 # Knit
 
 Knit is a lightweight framework for Roblox that simplifies communication between core parts of your game and seamlessly bridges the gap between the server and the client.
 
-Read the [documentation](https://sleitnick.github.io/Knit/) for more info.
+Read the [documentation](https://potatosheesh94.github.io/Knit/) for more info.
 
 ## Install
 
-Installing Knit is very simple. Just drop the module into ReplicatedStorage. Knit can also be used within a Rojo project.
+Installing Knit is very simple. You can use the published upstream module or build this maintained fork from source. The upstream Roblox library asset does not include changes from this fork.
 
 **Roblox Studio workflow:**
 
-1. Get [Knit](https://www.roblox.com/library/5530714855/Knit) from the Roblox library.
-1. Place Knit directly within ReplicatedStorage.
+1. Install the pinned tools with `rokit install`.
+1. Run `wally install` inside `src`.
+1. Build the publish place with `rojo build publish.project.json -o Knit.rbxl`.
+1. Run `lune run scripts/build-model.luau` to create and verify `Knit.rbxm`.
+1. Import the generated `Knit.rbxm` model into Studio and place it in ReplicatedStorage.
 
 **Wally & Rojo workflow:**
 
-1. Add Knit as a Wally dependency (e.g. `Knit = "sleitnick/knit@^1"`)
-1. Use Rojo to point the Wally packages to ReplicatedStorage.
+The `sleitnick/knit` Wally package refers to the original upstream package, not this fork. This fork has not yet been published under a separate Wally owner namespace. To use this fork, clone the repository, install the pinned toolchain with `rokit install`, run `wally install` inside `src`, and map the package with the included Rojo project. A separate Wally package owner must be registered before publishing this fork.
 
 ## Basic Usage
 

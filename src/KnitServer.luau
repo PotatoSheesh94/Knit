@@ -119,20 +119,9 @@ local KnitServer = {}
 ]=]
 KnitServer.Util = (script.Parent :: Instance).Parent
 
-local SIGNAL_MARKER = newproxy(true)
-getmetatable(SIGNAL_MARKER).__tostring = function()
-	return "SIGNAL_MARKER"
-end
-
-local UNRELIABLE_SIGNAL_MARKER = newproxy(true)
-getmetatable(UNRELIABLE_SIGNAL_MARKER).__tostring = function()
-	return "UNRELIABLE_SIGNAL_MARKER"
-end
-
-local PROPERTY_MARKER = newproxy(true)
-getmetatable(PROPERTY_MARKER).__tostring = function()
-	return "PROPERTY_MARKER"
-end
+local SIGNAL_MARKER = table.freeze({})
+local UNRELIABLE_SIGNAL_MARKER = table.freeze({})
+local PROPERTY_MARKER = table.freeze({})
 
 local knitRepServiceFolder = Instance.new("Folder")
 knitRepServiceFolder.Name = "Services"
@@ -394,7 +383,7 @@ function KnitServer.Start(options: KnitOptions?)
 		selectedOptions = defaultOptions
 	else
 		assert(typeof(options) == "table", `KnitOptions should be a table or nil; got {typeof(options)}`)
-		selectedOptions = options
+		selectedOptions = table.clone(options)
 		for k, v in defaultOptions do
 			if selectedOptions[k] == nil then
 				selectedOptions[k] = v
