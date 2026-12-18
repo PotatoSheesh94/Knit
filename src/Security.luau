@@ -134,7 +134,6 @@ local function recordAbuse(options, player, serviceName, remoteName, reason, now
 		state.throttled = true
 		state.throttleUntil = now + policy.ThrottleDuration
 		if policy.ThrottleScope == "player" then
-			local playerStates = abuseStates[player]
 			playerStates.__PlayerThrottleUntil = math.max(playerStates.__PlayerThrottleUntil or 0, state.throttleUntil)
 		end
 		reportEscalation(options, player, serviceName, remoteName, "throttle", state, reason)
@@ -699,7 +698,6 @@ function Security.CreateInboundMiddleware(config, serviceName, remoteName)
 	end
 
 	return function(player, args)
-		local escalation = options.AbuseEscalation
 		local playerStates = abuseStates[player]
 		local abuseState = playerStates and playerStates[serviceName .. "." .. remoteName]
 		local now = os.clock()
@@ -712,7 +710,6 @@ function Security.CreateInboundMiddleware(config, serviceName, remoteName)
 			return reject(options, player, serviceName, remoteName, "invalid_arguments")
 		end
 
-		local now = os.clock()
 		local key = serviceName .. "." .. remoteName
 		if cooldown > 0 then
 			local playerCooldowns = cooldowns[player]
