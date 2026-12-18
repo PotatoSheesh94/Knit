@@ -60,6 +60,47 @@ Security runs before existing server inbound middleware. Existing middleware rem
 
 To disable the baseline globally (not recommended), use `Security = false`. A service can opt out with `Security = false` in its service definition, or override the global configuration with a service-level table.
 
+## Declarative argument schemas
+
+A remote can define a positional `Schema` to reject malformed arguments before custom validation and authorization callbacks run. A descriptor can be a type name such as `"string"` or a table with a `Type` and optional constraints.
+
+Supported constraints include:
+
+- `Optional = true` for an argument or table field that may be nil.
+- `Min` and `Max` for numeric values.
+- `MinLength` and `MaxLength` for strings.
+- `Fields` for nested table shapes. Unknown fields are rejected unless `AllowUnknownFields = true`.
+- `Element`, `MinItems`, and `MaxItems` for array-like tables.
+- `"integer"` for finite whole-number values. Other Roblox types can use their `typeof` name, such as `"Vector3"` or `"Instance"`.
+
+The schema must describe the complete argument list. Extra arguments are rejected. Optional descriptors should be used for arguments that may be omitted.
+
+```lua
+Security = {
+    Methods = {
+        Purchase = {
+            Schema = {
+                "string",
+                { Type = "integer", Min = 1, Max = 10 },
+                {
+                    Type = "table",
+                    Fields = {
+                        ItemId = { Type = "string", MinLength = 1, MaxLength = 32 },
+                        Quantity = { Type = "integer", Min = 1, Max = 5 },
+                        Note = { Type = "string", Optional = true, MaxLength = 64 },
+                    },
+                },
+            },
+            Authorize = function(player)
+                return player:GetAttribute("CanPurchase") == true
+            end,
+        },
+    },
+}
+```
+
+Schemas complement rather than replace game-specific validation. Continue checking ownership, prices, inventory, distance, and other authoritative state inside the server-side operation.
+
 ## Per-remote validation and authorization
 
 Use `Methods` to apply policy to a specific client-exposed method or signal. Validators receive the player and the packed argument array. They must return exactly `true` to accept a request. Authorization callbacks must independently verify server-owned state and permissions.
