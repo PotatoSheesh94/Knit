@@ -2,6 +2,7 @@ local Knit = require(game:GetService("ReplicatedStorage").Test.Knit)
 
 local controllerInitOrder = {}
 local controllerErrors = {}
+local controllerStateEvents = {}
 local DependencyController = Knit.CreateController({
 	Name = "DependencyController",
 })
@@ -68,6 +69,9 @@ Knit.Start({
 	OnControllerError = function(stage, controllerName, _err)
 		table.insert(controllerErrors, stage .. ":" .. controllerName)
 	end,
+	OnControllerStateChanged = function(controllerName, state, previousState, _error)
+		table.insert(controllerStateEvents, controllerName .. ":" .. state .. ":" .. tostring(previousState))
+	end,
 })
 	:andThen(function()
 		print("KnitClient started")
@@ -79,6 +83,21 @@ Knit.Start({
 		assert(table.find(controllerErrors, "KnitStartSkipped:DependentOnBrokenController") ~= nil, "Dependent controller start should be skipped")
 		assert(not dependentControllerInitRan, "Dependent controller must not initialize after its dependency fails")
 		assert(table.find(controllerErrors, "KnitStartSkipped:BrokenController") ~= nil, "A controller with failed initialization must not start")
+		assert(Knit.GetControllerState("MyController").State == "started", "Healthy controllers should expose the started state")
+		assert(Knit.GetControllerState("BrokenController").State == "failed", "KnitInit failures should expose failed controller state")
+		assert(
+			Knit.GetControllerState("DependentOnBrokenController").State == "blocked",
+			"Controllers with failed dependencies should expose blocked state"
+		)
+		assert(Knit.GetControllerStates().HealthyStartController.State == "started", "GetControllerStates should return all controller snapshots")
+		assert(
+			table.find(controllerStateEvents, "BrokenController:failed:initializing") ~= nil,
+			"Controller state callbacks should report failure transitions"
+		)
+		assert(
+			table.find(controllerStateEvents, "DependentOnBrokenController:blocked:initializing") ~= nil,
+			"Controller state callbacks should report dependency blocking"
+		)
 
 		-- Bypass Knit.GetService and invoke the underlying Roblox remotes directly.
 		local servicesFolder = game:GetService("ReplicatedStorage").Test.Knit:WaitForChild("Services")
