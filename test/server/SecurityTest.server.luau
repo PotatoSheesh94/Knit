@@ -149,6 +149,25 @@ assert(requireAuthorization(player, table.pack("request")) == false)
 
 
 
+-- Rejection telemetry is isolated per player and remote endpoint.
+local rejectionTelemetryCount = 0
+local telemetryPlayer = {}
+local function makeTelemetryRemote(remoteName)
+	return create({
+		MaxRejectedRequests = 1,
+		Validate = function()
+			return false
+		end,
+		OnAbuse = function()
+			rejectionTelemetryCount += 1
+		end,
+	}, "SecurityTelemetry", remoteName)
+end
+assert(makeTelemetryRemote("RemoteOne")(telemetryPlayer, table.pack("invalid")) == false)
+assert(makeTelemetryRemote("RemoteTwo")(telemetryPlayer, table.pack("invalid")) == false)
+assert(rejectionTelemetryCount == 2, "Each remote should maintain its own rejection threshold")
+Security._CleanupPlayer(telemetryPlayer)
+
 -- Player cleanup resets per-player rate, cooldown, rejection, and concurrency state.
 local cleanupRate = create({
 	RequestsPerSecond = 0.001,
