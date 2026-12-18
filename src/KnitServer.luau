@@ -674,7 +674,9 @@ function KnitServer.Start(options: KnitOptions?)
 							return nil
 						end
 						local response = table.pack(table.unpack(results, 2, results.n))
-						if not KnitSecurity.ValidateResponse(remoteSecurityOptions, player, service.Name, k, response) then
+						if
+							not KnitSecurity.ValidateResponse(remoteSecurityOptions, player, service.Name, k, response)
+						then
 							return nil
 						end
 						return table.unpack(response, 1, response.n)
