@@ -457,7 +457,11 @@ function KnitServer.Start(options: KnitOptions?)
 				if type(v) == "function" then
 					local method = v
 					local securityOptions = GetSecurityOptions(service)
+					local requestGuard = KnitSecurity.CreateRequestGuard(securityOptions, service.Name, k)
 					service.Client[k] = function(self, player, ...)
+						if requestGuard and not requestGuard(player) then
+							return nil
+						end
 						local results = table.pack(xpcall(method, debug.traceback, self, player, ...))
 						KnitSecurity.ReleaseRequest(player, service.Name, k)
 						if not results[1] then
@@ -469,7 +473,7 @@ function KnitServer.Start(options: KnitOptions?)
 						end
 						return table.unpack(results, 2, results.n)
 					end
-					service.KnitComm:WrapMethod(service.Client, k, GetInboundMiddleware(service, k, inbound, true), outbound)
+					service.KnitComm:WrapMethod(service.Client, k, GetInboundMiddleware(service, k, inbound), outbound)
 				elseif v == SIGNAL_MARKER then
 					service.Client[k] = service.KnitComm:CreateSignal(k, false, GetInboundMiddleware(service, k, inbound), outbound)
 				elseif v == UNRELIABLE_SIGNAL_MARKER then
