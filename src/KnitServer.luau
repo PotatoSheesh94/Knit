@@ -80,17 +80,20 @@ type ServiceClient = {
 	.Middleware Middleware?
 	.Security table?
 	.OnServiceError ((stage: string, serviceName: string, error: any) -> ())?
+	.OnServiceStateChanged ((serviceName: string, state: string, previousState: string?, error: string?) -> ())?
 	@within KnitServer
 
 	- Middleware will apply to all services _except_ ones that define
 	their own middleware.
 	- Security applies server-side validation, throttling, and authorization hooks.
 	- OnServiceError receives (stage, serviceName, error) for isolated lifecycle failures.
+	- OnServiceStateChanged observes registered, initializing, initialized, starting, started, blocked, and failed transitions.
 ]=]
 type KnitOptions = {
 	Middleware: Middleware?,
 	Security: any?,
 	OnServiceError: ((string, string, any) -> ())?,
+	OnServiceStateChanged: ((string, string, string?, string?) -> ())?,
 }
 
 local defaultOptions: KnitOptions = {
@@ -158,9 +161,53 @@ local ServerComm = Comm.ServerComm
 local KnitSecurity = require(script.Parent.Security)
 
 local services: { [string]: Service } = {}
+local serviceStates = {}
 local started = false
 local startedComplete = false
 local onStartedComplete = Instance.new("BindableEvent")
+
+local function SetServiceState(service: Service, state: string, err: any?)
+	local previous = serviceStates[service.Name]
+	local previousState = if previous then previous.State else nil
+	local errorMessage = if err ~= nil then tostring(err) else nil
+	serviceStates[service.Name] = {
+		State = state,
+		PreviousState = previousState,
+		Error = errorMessage,
+		ChangedAt = os.clock(),
+	}
+
+	local callback = selectedOptions and selectedOptions.OnServiceStateChanged
+	if type(callback) == "function" then
+		local ok, callbackError = pcall(callback, service.Name, state, previousState, errorMessage)
+		if not ok then
+			warn("[KnitLifecycle] OnServiceStateChanged callback failed:", callbackError)
+		end
+	end
+end
+
+--[=[
+	Returns a snapshot of a service's lifecycle state. States include
+	registered, initializing, initialized, starting, started, blocked, and failed.
+	Failed hooks are not automatically retried because user hooks may not be idempotent.
+]=]
+function KnitServer.GetServiceState(serviceName: string)
+	assert(type(serviceName) == "string", "ServiceName must be a string")
+	local state = serviceStates[serviceName]
+	assert(state ~= nil, `Could not find service state for "{serviceName}"`)
+	return table.clone(state)
+end
+
+--[=[
+	Returns snapshots of all registered service lifecycle states.
+]=]
+function KnitServer.GetServiceStates()
+	local result = {}
+	for serviceName, state in serviceStates do
+		result[serviceName] = table.clone(state)
+	end
+	return result
+end
 
 local function GetSecurityOptions(service: Service)
 	local config = selectedOptions.Security
@@ -413,6 +460,7 @@ function KnitServer.CreateService(serviceDef: ServiceDef): Service
 	service.KnitComm = ServerComm.new(knitRepServiceFolder, serviceDef.Name)
 
 	services[service.Name] = service
+	SetServiceState(service, "registered")
 
 	return service
 end
@@ -700,6 +748,10 @@ function KnitServer.Start(options: KnitOptions?)
 		selectedOptions.OnServiceError == nil or type(selectedOptions.OnServiceError) == "function",
 		"KnitOptions.OnServiceError must be a function"
 	)
+	assert(
+		selectedOptions.OnServiceStateChanged == nil or type(selectedOptions.OnServiceStateChanged) == "function",
+		"KnitOptions.OnServiceStateChanged must be a function"
+	)
 
 	local serviceOrder = GetServiceOrder()
 	local serviceInitSucceeded = {}
@@ -869,9 +921,11 @@ function KnitServer.Start(options: KnitOptions?)
 			end
 
 			local initPromise = Promise.all(dependencyPromises):andThen(function()
+				SetServiceState(service, "initializing")
 				for _, dependencyName in service.Dependencies or {} do
 					if serviceInitSucceeded[dependencyName] == false then
 						serviceInitSucceeded[service.Name] = false
+						SetServiceState(service, "blocked", "A service dependency failed to initialize")
 						ReportServiceError("KnitInitSkipped", service, "A service dependency failed to initialize")
 						return
 					end
@@ -885,9 +939,13 @@ function KnitServer.Start(options: KnitOptions?)
 					serviceInitSucceeded[service.Name] = ok
 					if not ok then
 						ReportServiceError("KnitInit", service, err)
+						SetServiceState(service, "failed", err)
+					else
+						SetServiceState(service, "initialized")
 					end
 				else
 					serviceInitSucceeded[service.Name] = true
+					SetServiceState(service, "initialized")
 				end
 			end)
 			initPromises[service.Name] = initPromise
@@ -900,8 +958,12 @@ function KnitServer.Start(options: KnitOptions?)
 		-- cannot block unrelated services.
 		for _, service in serviceOrder do
 			if serviceInitSucceeded[service.Name] == false then
+				if serviceStates[service.Name].State ~= "failed" then
+					SetServiceState(service, "blocked", "Service initialization or a dependency failed")
+				end
 				ReportServiceError("KnitStartSkipped", service, "Service initialization or a dependency failed")
 			elseif type(service.KnitStart) == "function" then
+				SetServiceState(service, "starting")
 				task.spawn(function()
 					debug.setmemorycategory(service.Name)
 					local ok, err = xpcall(function()
@@ -909,8 +971,13 @@ function KnitServer.Start(options: KnitOptions?)
 					end, debug.traceback)
 					if not ok then
 						ReportServiceError("KnitStart", service, err)
+						SetServiceState(service, "failed", err)
+					else
+						SetServiceState(service, "started")
 					end
 				end)
+			else
+				SetServiceState(service, "started")
 			end
 		end
 
