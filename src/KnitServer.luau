@@ -176,7 +176,7 @@ end
 
 local function GetInboundMiddleware(service: Service, remoteName: string, middleware: ServerMiddleware?)
 	local config = GetSecurityOptions(service)
-	local securityMiddleware = KnitSecurity.CreateInboundMiddleware(config, service.Name, remoteName, isMethod)
+	local securityMiddleware = KnitSecurity.CreateInboundMiddleware(config, service.Name, remoteName)
 	if not securityMiddleware then
 		return middleware
 	end
