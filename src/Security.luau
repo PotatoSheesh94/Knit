@@ -131,6 +131,41 @@ local function recordAbuse(options, player, serviceName, remoteName, reason, now
 	end
 end
 
+local function normalizeAbuseEscalation(options)
+	local escalation = options.AbuseEscalation
+	if escalation == nil then
+		return
+	end
+	assert(type(escalation) == "table", "Security.AbuseEscalation must be a table")
+	for _, name in { "WarningThreshold", "ThrottleThreshold", "KickThreshold" } do
+		local value = escalation[name] or 0
+		assert(
+			type(value) == "number" and value >= 0 and value % 1 == 0,
+			"Security.AbuseEscalation." .. name .. " must be a non-negative integer"
+		)
+	end
+	local window = escalation.Window or 30
+	local duration = escalation.ThrottleDuration or 5
+	assert(type(window) == "number" and window > 0 and window < math.huge, "Security.AbuseEscalation.Window must be finite and positive")
+	assert(
+		type(duration) == "number" and duration >= 0 and duration < math.huge,
+		"Security.AbuseEscalation.ThrottleDuration must be finite and non-negative"
+	)
+	assert(escalation.KickEnabled == nil or type(escalation.KickEnabled) == "boolean", "Security.AbuseEscalation.KickEnabled must be a boolean")
+	assert(escalation.CountReasons == nil or type(escalation.CountReasons) == "table", "Security.AbuseEscalation.CountReasons must be a table")
+	assert(escalation.KickMessage == nil or type(escalation.KickMessage) == "string", "Security.AbuseEscalation.KickMessage must be a string")
+	options.AbuseEscalation = merge({
+		WarningThreshold = 0,
+		ThrottleThreshold = 0,
+		KickThreshold = 0,
+		Window = 30,
+		ThrottleDuration = 5,
+		KickEnabled = false,
+		KickMessage = "Disconnected for repeated remote abuse.",
+		CountReasons = DEFAULT_ABUSE_REASONS,
+	}, escalation)
+end
+
 local function reject(options, player, serviceName, remoteName, reason)
 	local now = os.clock()
 	local maxRejected = options.MaxRejectedRequests
@@ -557,31 +592,7 @@ function Security.CreateInboundMiddleware(config, serviceName, remoteName)
 	assert(options.OnAbuse == nil or type(options.OnAbuse) == "function", "Security.OnAbuse must be a function")
 	assert(options.OnEscalation == nil or type(options.OnEscalation) == "function", "Security.OnEscalation must be a function")
 	assert(options.OnTimeout == nil or type(options.OnTimeout) == "function", "Security.OnTimeout must be a function")
-	if options.AbuseEscalation ~= nil then
-		assert(type(options.AbuseEscalation) == "table", "Security.AbuseEscalation must be a table")
-		local escalation = options.AbuseEscalation
-		for _, name in { "WarningThreshold", "ThrottleThreshold", "KickThreshold" } do
-			local value = escalation[name] or 0
-			assert(type(value) == "number" and value >= 0 and value % 1 == 0, "Security.AbuseEscalation." .. name .. " must be a non-negative integer")
-		end
-		local window = escalation.Window or 30
-		local duration = escalation.ThrottleDuration or 5
-		assert(type(window) == "number" and window > 0 and window < math.huge, "Security.AbuseEscalation.Window must be finite and positive")
-		assert(type(duration) == "number" and duration >= 0 and duration < math.huge, "Security.AbuseEscalation.ThrottleDuration must be finite and non-negative")
-		assert(escalation.KickEnabled == nil or type(escalation.KickEnabled) == "boolean", "Security.AbuseEscalation.KickEnabled must be a boolean")
-		assert(escalation.CountReasons == nil or type(escalation.CountReasons) == "table", "Security.AbuseEscalation.CountReasons must be a table")
-		assert(escalation.KickMessage == nil or type(escalation.KickMessage) == "string", "Security.AbuseEscalation.KickMessage must be a string")
-		options.AbuseEscalation = merge({
-			WarningThreshold = 0,
-			ThrottleThreshold = 0,
-			KickThreshold = 0,
-			Window = 30,
-			ThrottleDuration = 5,
-			KickEnabled = false,
-			KickMessage = "Disconnected for repeated remote abuse.",
-			CountReasons = DEFAULT_ABUSE_REASONS,
-		}, escalation)
-	end
+	normalizeAbuseEscalation(options)
 
 	local rate = options.RequestsPerSecond
 	local burst = options.Burst
@@ -736,6 +747,7 @@ function Security.CreateRequestGuard(config, serviceName, remoteName)
 	if type(methodOptions) == "table" then
 		options = merge(options, methodOptions)
 	end
+	normalizeAbuseEscalation(options)
 	local maxConcurrent = options.MaxConcurrentRequests
 	assert(
 		type(maxConcurrent) == "number" and maxConcurrent >= 1 and maxConcurrent % 1 == 0,
