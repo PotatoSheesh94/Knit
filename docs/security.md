@@ -150,16 +150,16 @@ Knit validates dependency names, rejects missing dependencies and dependency cyc
 Knit isolates `KnitInit` and `KnitStart` errors per service. A failing hook is reported through `OnServiceError(stage, serviceName, error)` and does not prevent unrelated services from receiving their lifecycle hooks. A failed hook can still leave that particular service partially initialized; game code should keep initialization transactional and avoid committing partial state before it succeeds.
 
 
-## RemoteFunction response validation
+## Outbound response validation
 
-Inbound request checks cannot determine whether a service accidentally returns private data. For client-callable methods that return player-specific or otherwise sensitive values, add an explicit response policy. It receives the packed return-value array (including its `n` field) and must return exactly `true`. Outgoing payloads that fail the structural payload limits or the policy are withheld from the client and reported through `OnResponseRejected`.
+Inbound request checks cannot determine whether a service accidentally returns private data. Add an explicit outbound policy for client-facing methods, signals, and properties that carry player-specific or otherwise sensitive values. The callback receives the player and the outbound argument array (RemoteFunction return values for methods, or the values being sent for signals/properties) and must return exactly `true`. Outgoing payloads that fail the structural payload limits or the policy are withheld from the client and reported through `OnResponseRejected`.
 
 ```lua
 Security = {
     Methods = {
         GetProfile = {
-            ValidateResponse = function(player, results)
-                local profile = results[1]
+            ValidateResponse = function(player, args)
+                local profile = args[1]
                 return type(profile) == "table"
                     and profile.UserId == player.UserId
                     and profile.PrivateNotes == nil
