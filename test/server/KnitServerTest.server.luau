@@ -32,6 +32,9 @@ end
 local BrokenStartService = Knit.CreateService({
 	Name = "BrokenStartService",
 })
+local failedStartConnectionEvent = Instance.new("BindableEvent")
+local failedStartConnection = failedStartConnectionEvent.Event:Connect(function() end)
+Knit.TrackConnection(BrokenStartService, failedStartConnection)
 function BrokenStartService:KnitStart()
 	error("Intentional KnitStart isolation test")
 end
@@ -226,6 +229,8 @@ Knit.Start({
 		assert(table.find(lifecycleErrors, "KnitStartSkipped:DependentOnBrokenService") ~= nil, "Services with failed dependencies should skip KnitStart")
 		assert(not dependentInitRan, "Dependent service must not initialize after its dependency fails")
 		assert(table.find(lifecycleErrors, "KnitStart:BrokenStartService") ~= nil, "KnitStart errors should be isolated and reported")
+			assert(not failedStartConnection.Connected, "Failed KnitStart should clean tracked service connections")
+			failedStartConnectionEvent:Destroy()
 		task.delay(1, function()
 			assert(not protectedActionExecuted, "Unauthorized direct RemoteFunction call must not execute")
 			assert(not protectedSignalExecuted, "Unauthorized direct RemoteEvent call must not execute")

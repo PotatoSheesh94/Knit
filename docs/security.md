@@ -198,7 +198,7 @@ end
 Knit.CleanupConnections(MyService)
 ```
 
-Register each connection that Knit should manage. Untracked connections remain the service's responsibility. Calling `CleanupConnections(service, player)` disconnects only that player's tracked connections; omitting the player disconnects all tracked connections for the service.
+Register each connection that Knit should manage. Untracked connections remain the service's responsibility. Calling `CleanupConnections(service, player)` disconnects only that player's tracked connections; omitting the player disconnects all tracked connections for the service. Knit also cleans up tracked connections automatically when a service's `KnitInit` or `KnitStart` hook fails.
 
 
 ### Cooperative cancellation in timed-out methods

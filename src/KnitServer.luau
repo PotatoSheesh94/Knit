@@ -301,6 +301,12 @@ end
 
 local function ReportServiceError(stage: string, service: Service, err: any)
 	warn(`[KnitLifecycle] {stage} failed for service "{service.Name}": {tostring(err)}`)
+	if stage == "KnitInit" or stage == "KnitStart" then
+		local ok, cleanupError = pcall(KnitServer.CleanupConnections, service)
+		if not ok then
+			warn("[KnitLifecycle] Failed to clean service connections:", cleanupError)
+		end
+	end
 	local callback = selectedOptions and selectedOptions.OnServiceError
 	if type(callback) == "function" then
 		local ok, callbackError = pcall(callback, stage, service.Name, err)
